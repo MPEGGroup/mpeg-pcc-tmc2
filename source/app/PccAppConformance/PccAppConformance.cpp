@@ -35,19 +35,24 @@
 #endif
 #include "PCCCommon.h"
 #include "PCCConformance.h"
+#include "PCCGSConformance.h"
+#include "PCCBitstream.h"
+#include "PCCHighLevelSyntax.h"
+#include "PCCBitstreamReader.h"
 #include "PCCConformanceParameters.h"
 #include <program_options_lite.h>
 
 using namespace pcc;
 using namespace std;
 
-bool parseParameters( int argc, char *argv[], PCCConformanceParameters &params ) {
+bool parseParameters( int argc, char *argv[], PCCConformanceParameters &params, std::string &streamPath ) {
   namespace po    = df::program_options_lite;
   bool print_help = false;
   // clang-format off
   po::Options opts;
   opts.addOptions()
      ( "help", print_help, false, "This help text")
+    ( "compressedStreamPath", streamPath, std::string(), "Bitstream used to detect the conformance profile")
      ( "checkConformance", 
       params.checkConformance_, 
       params.checkConformance_, 
@@ -87,9 +92,52 @@ bool parseParameters( int argc, char *argv[], PCCConformanceParameters &params )
 int main( int argc, char *argv[] ) {
   std::cout << "PccAppConformance v" << TMC2_VERSION_MAJOR << "." << TMC2_VERSION_MINOR << std::endl << std::endl;
   PCCConformanceParameters params;
-  if ( !parseParameters( argc, argv, params ) ) { return -1; }
+  std::string streamPath;
+  if ( !parseParameters( argc, argv, params, streamPath ) ) { return -1; }
 
-  PCCConformance conformance;
-  conformance.check( params );
+  if ( streamPath.empty() ) {
+    streamPath = params.path_;
+    if ( !streamPath.empty() && streamPath.back() == '_' ) { streamPath.pop_back(); }
+    streamPath += ".bin";
+  }
+  PCCBitstream bitstream;
+  if ( !bitstream.initialize( streamPath ) ) {
+    std::cerr << "Cannot detect profile: provide --compressedStreamPath with the encoded bitstream\n";
+    return -1;
+  }
+  PCCLogger logger;
+  logger.initilalize( removeFileExtension( streamPath ), false );
+  for ( int type = 0; type < LOG_ERROR; ++type ) { logger.disable( static_cast<PCCLoggerType>( type ) ); }
+  bitstream.setLogger( logger );
+  SampleStreamV3CUnit units;
+  PCCBitstreamReader::read( bitstream, units );
+  auto &unitList = units.getV3CUnit();
+  auto vpsUnit = std::find_if( unitList.begin(), unitList.end(),
+                               []( V3CUnit &unit ) { return unit.getType() == V3C_VPS; } );
+  if ( vpsUnit == unitList.end() ) {
+    std::cerr << "Cannot detect profile: bitstream has no V3C parameter set\n";
+    return -1;
+  }
+  V3CUnit parameterSet = *vpsUnit;
+  unitList.clear();
+  unitList.push_back( parameterSet );
+  PCCHighLevelSyntax syntax;
+  PCCBitstreamStat bitstreamStat;
+  syntax.setBitstreamStat( bitstreamStat );
+  PCCBitstreamReader reader;
+  reader.setLogger( logger );
+  if ( reader.decode( units, syntax ) == 0 || syntax.getVpsList().empty() ) {
+    std::cerr << "Cannot detect profile: bitstream has no V3C parameter set\n";
+    return -1;
+  }
+  auto &profile = syntax.getVps().getProfileTierLevel();
+  params.levelIdc_ = profile.getLevelIdc();
+  if ( profile.getProfileReconstructionIdc() == 3 ) {
+    PCCGSConformance conformance;
+    conformance.check( params );
+  } else {
+    PCCConformance conformance;
+    conformance.check( params );
+  }
   return 0;
 }

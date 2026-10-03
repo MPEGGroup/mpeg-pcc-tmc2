@@ -98,6 +98,7 @@ class PCCVirtualLogger {
     return open( filename + ( encoder ? "_enc" : "_dec" ) + str );
   }
   inline bool isInitialized() { return file_ != NULL; }
+  inline bool isDisabled() const { return disable_; }
   inline void disable() { disable_ = true; }
   inline void enable() { disable_ = false; }
   template <typename... Args>
@@ -141,6 +142,7 @@ class PCCLogger {
 
   template <typename... Args>
   inline void trace( PCCLoggerType type, const char *format, Args... args ) {
+    if ( logger_[type].isDisabled() ) { return; }
     if ( !logger_[type].isInitialized() ) { logger_[type].initialize( type, filename_, encoder_ ); }
     if ( logger_[type].isInitialized() ) {
       logger_[type].trace( format, args... );

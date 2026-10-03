@@ -8,6 +8,7 @@ file(GLOB SRC include/*.h source/*.cpp)
 
 include_directories(
   include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSConformance/include
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamWriter/include
@@ -18,7 +19,7 @@ if(ENABLE_TBB)
 endif()
 
 set(LIBS PccLibCommon PccLibBitstreamCommon PccLibBitstreamWriter
-         PccLibVideoEncoder PccLibAdaptation)
+         PccLibVideoEncoder PccLibAdaptation PccLibGSConformance)
 
 add_library(${MYNAME} ${LINKER} ${SRC})
 

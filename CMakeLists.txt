@@ -125,6 +125,7 @@ add_subdirectory(source/lib/PccLibDecoder)
 add_subdirectory(source/lib/PccLibEncoder)
 add_subdirectory(source/lib/PccLibMetrics)
 add_subdirectory(source/lib/PccLibConformance)
+add_subdirectory(source/lib/PccLibGSConformance)
 add_subdirectory(source/lib/PccLibGSEncoder)
 add_subdirectory(source/lib/PccLibAdaptation)
 

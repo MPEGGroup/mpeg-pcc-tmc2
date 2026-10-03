@@ -2739,6 +2739,32 @@ void PCCCodec::aspsApplicationByteString( std::vector<uint8_t>          &stringB
   stringByte.push_back( val );
 }
 
+void PCCCodec::deriveTilePartitions( AtlasSequenceParameterSetRbsp &asps, AtlasFrameParameterSetRbsp &afps ) {
+  auto &afti = afps.getAtlasFrameTileInformationRbsp();
+  auto deriveAxis = [&]( size_t frameSize, size_t partitionCount, bool horizontal,
+                         std::vector<size_t> &sizes, std::vector<size_t> &positions ) {
+    sizes.resize( partitionCount );
+    positions.resize( partitionCount );
+    size_t offset = 0;
+    for ( size_t partitionIndex = 0; partitionIndex < partitionCount; ++partitionIndex ) {
+      positions[partitionIndex] = offset;
+      if ( afti.getSingleTileInAtlasFrameFlag() || partitionIndex + 1 == partitionCount ) {
+        sizes[partitionIndex] = frameSize - offset;
+      } else {
+        const size_t syntaxIndex = afti.getUniformPartitionSpacingFlag() ? 0 : partitionIndex;
+        const size_t sizeMinus1 = horizontal ? afti.getPartitionColumnWidthMinus1( syntaxIndex )
+                                            : afti.getPartitionRowHeightMinus1( syntaxIndex );
+        sizes[partitionIndex] = 64 * ( sizeMinus1 + size_t{ 1 } );
+      }
+      offset += sizes[partitionIndex];
+    }
+  };
+  deriveAxis( asps.getFrameWidth(), afti.getNumPartitionColumnsMinus1() + 1, true,
+              afti.getPartitionWidth(), afti.getPartitionPosX() );
+  deriveAxis( asps.getFrameHeight(), afti.getNumPartitionRowsMinus1() + 1, false,
+              afti.getPartitionHeight(), afti.getPartitionPosY() );
+}
+
 void PCCCodec::afpsCommonByteString( std::vector<uint8_t> &stringByte,
                                      PCCContext           &context,
                                      size_t                afpsIndex,

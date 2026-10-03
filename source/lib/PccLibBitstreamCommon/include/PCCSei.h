@@ -1826,7 +1826,7 @@ class SEIGsCameraModelInfo : public SEIVPCCRegistered {
   uint16_t             getImageHeight( size_t i ) { return imageHeight_[i]; }
   std::vector<double> &getIntrCamParams( size_t i ) { return intrCamParams_[i]; }
   uint8_t              getIntrCamParamsNum( size_t i ) { return static_cast<uint8_t>( intrCamParams_[i].size() ); }
-  double               getIntrCamParams( size_t i, size_t j ) { return static_cast<float>( intrCamParams_[i][j] ); }
+  double               getIntrCamParams( size_t i, size_t j ) { return  intrCamParams_[i][j]; }
   double               getHorFocalLength( size_t i ) { return fx_[i]; }
   double               getVerFocalLength( size_t i ) { return fy_[i]; }
   double               getHorPrincipalPoint( size_t i ) { return cx_[i]; }
@@ -1860,7 +1860,7 @@ class SEIGsCameraModelInfo : public SEIVPCCRegistered {
 
   std::vector<uint8_t> &getMD5ByteStrData() {
     uint8_t  val;
-    uint32_t tmp;
+    uint64_t tmp;
     tmp = static_cast<uint32_t>( cameraModelInfoId_ );
     for ( int k = 0; k < 4; ++k ) byteStrData_.push_back( static_cast<uint8_t>( ( tmp >> ( 8 * k ) ) & 0xFF ) );
     tmp = static_cast<uint32_t>( cameraNum_ );

@@ -82,6 +82,7 @@ void saveSampleStreamV3CUnit( const std::string &path, SampleStreamV3CUnit &ssvu
   bitstreamStat.incrHeader( headerSize );
   bitstream.write( path );
   bitstreamStat.trace();
+  bitstream.computeMD5();
 }
 
 namespace {

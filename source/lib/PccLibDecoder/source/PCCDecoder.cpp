@@ -1005,6 +1005,19 @@ void PCCDecoder::createPatchFrameDataStructure( PCCContext &context ) {
         SEIMd5Checksum( context, temp );
       }
     }
+    if ( atgl.getSEI().seiIsPresent( NAL_PREFIX_ESEI, VPCC_REGISTERED ) ) {
+      auto *sei =
+          static_cast<SEIVPCCRegistered *>( atgl.getSEI().getSei( NAL_PREFIX_ESEI, VPCC_REGISTERED ) );
+      if ( sei->getVpccPayloadType() == GS_CAMERA_MODEL_INFO ) {
+        auto *seiVpcc = static_cast<SEIGsCameraModelInfo *>( sei );
+        auto &temp    = seiVpcc->getMD5ByteStrData();
+        if ( temp.size() > 0 ) {
+          TRACE_HLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\n" );
+          TRACE_HLS( "SEI%02dMD5 = ", seiVpcc->getPayloadType() );
+          SEIMd5Checksum( context, temp );
+        }
+      }
+    }
 #endif
     bool isLastTileOfTheFrames = atglIndex + 1 == atlList.size() ||
                                  atgl.getAtlasFrmOrderCntVal() != atlList[atglIndex + 1].getAtlasFrmOrderCntVal();
@@ -1796,78 +1809,7 @@ void PCCDecoder::setTilePartitionSizeAfti( PCCContext &context ) {  // decoder
   for ( size_t afpsIdx = 0; afpsIdx < context.getAtlasFrameParameterSetList().size(); afpsIdx++ ) {
     auto  &afps             = context.getAtlasFrameParameterSetList()[afpsIdx];
     auto  &asps             = context.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-    auto  &afti             = afps.getAtlasFrameTileInformationRbsp();
-    size_t frameWidth       = asps.getFrameWidth();
-    size_t frameHeight      = asps.getFrameHeight();
-    size_t numPartitionCols = afti.getNumPartitionColumnsMinus1() + 1;
-    size_t numPartitionRows = afti.getNumPartitionRowsMinus1() + 1;
-    auto  &partitionWidth   = afti.getPartitionWidth();  // ajt::should be
-    auto  &partitionHeight  = afti.getPartitionHeight();
-    auto  &partitionPosX    = afti.getPartitionPosX();
-    auto  &partitionPosY    = afti.getPartitionPosY();
-    partitionWidth.resize( numPartitionCols );
-    partitionHeight.resize( numPartitionRows );
-    partitionPosX.resize( numPartitionCols );
-    partitionPosY.resize( numPartitionRows );
-
-    if ( afti.getSingleTileInAtlasFrameFlag() ) {
-      partitionWidth[0]  = asps.getFrameWidth();
-      partitionHeight[0] = asps.getFrameHeight();
-      partitionPosX[0]   = 0;
-      partitionPosY[0]   = 0;
-    } else {
-      if ( afti.getUniformPartitionSpacingFlag() ) {
-        size_t uniformPatitionWidth  = 64 * ( afti.getPartitionColumnWidthMinus1( 0 ) + size_t{ 1 } );
-        size_t uniformPatitionHeight = 64 * ( afti.getPartitionRowHeightMinus1( 0 ) + size_t{ 1 } );
-        partitionPosX[0]             = 0;
-        partitionWidth[0]            = uniformPatitionWidth;
-        for ( size_t col = 1; col < numPartitionCols - 1; col++ ) {
-          partitionPosX[col]  = partitionPosX[col - 1] + partitionWidth[col - 1];
-          partitionWidth[col] = uniformPatitionWidth;
-        }
-        if ( numPartitionCols > 1 ) {
-          partitionPosX[numPartitionCols - 1] =
-              partitionPosX[numPartitionCols - 2] + partitionWidth[numPartitionCols - 2];
-          partitionWidth[numPartitionCols - 1] = frameWidth - partitionPosX[numPartitionCols - 1];
-        }
-
-        partitionPosY[0]   = 0;
-        partitionHeight[0] = uniformPatitionHeight;
-        for ( size_t row = 1; row < numPartitionRows - 1; row++ ) {
-          partitionPosY[row]   = partitionPosY[row - 1] + partitionHeight[row - 1];
-          partitionHeight[row] = uniformPatitionHeight;
-        }
-        if ( numPartitionRows > 1 ) {
-          partitionPosY[numPartitionRows - 1] =
-              partitionPosY[numPartitionRows - 2] + partitionHeight[numPartitionRows - 2];
-          partitionHeight[numPartitionRows - 1] = frameHeight - partitionPosY[numPartitionRows - 1];
-        }
-      } else {
-        partitionPosX[0]  = 0;
-        partitionWidth[0] = 64 * ( afti.getPartitionColumnWidthMinus1( 0 ) + size_t{ 1 } );
-        for ( size_t col = 1; col < numPartitionCols - 1; col++ ) {
-          partitionPosX[col]  = partitionPosX[col - 1] + partitionWidth[col - 1];
-          partitionWidth[col] = 64 * ( afti.getPartitionColumnWidthMinus1( col ) + size_t{ 1 } );
-        }
-        if ( numPartitionCols > 1 ) {
-          partitionPosX[numPartitionCols - 1] =
-              partitionPosX[numPartitionCols - 2] + partitionWidth[numPartitionCols - 2];
-          partitionWidth[numPartitionCols - 1] = frameWidth - partitionPosX[numPartitionCols - 1];
-        }
-
-        partitionPosY[0]   = 0;
-        partitionHeight[0] = 64 * ( afti.getPartitionRowHeightMinus1( 0 ) + size_t{ 1 } );
-        for ( size_t row = 1; row < numPartitionRows - 1; row++ ) {
-          partitionPosY[row]   = partitionPosY[row - 1] + partitionHeight[row - 1];
-          partitionHeight[row] = 64 * ( afti.getPartitionRowHeightMinus1( row ) + size_t{ 1 } );
-        }
-        if ( numPartitionRows > 1 ) {
-          partitionPosY[numPartitionRows - 1] =
-              partitionPosY[numPartitionRows - 2] + partitionHeight[numPartitionRows - 2];
-          partitionHeight[numPartitionRows - 1] = frameHeight - partitionPosY[numPartitionRows - 1];
-        }
-      }
-    }
+    deriveTilePartitions( asps, afps );
   }  // afpsIdx
 }
 
@@ -2487,6 +2429,24 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
       adaptationParams.rawPatchDataArrangementMethod_ = ext.getRawPatchDataArrangementMethod();
 
       if ( addAdaptationParameters ) adaptationParams_.push_back( adaptationParams );
+
+    #ifdef CONFORMANCE_TRACE
+      size_t numRawPoints = 0;
+      for ( size_t tileIdx = 0; tileIdx < context[frameIdx].getNumTilesInAtlasFrame(); ++tileIdx ) {
+        numRawPoints += context[frameIdx].getTile( tileIdx ).getTotalNumberOfRawPoints();
+      }
+      PCCPointSet3 checksumPointCloud = pointCloud;
+      auto         checksumFrame      = checksumPointCloud.computeChecksum( true );
+      TRACE_PCFRAME( "AtlasFrameIndex = %zu\n", frameIdx );
+      TRACE_PCFRAME( "PointCloudFrameOrderCntVal = %zu, NumProjPoints = 0, NumRawPoints = %zu, NumEomPoints = 0,",
+             frameIdx, numRawPoints );
+      TRACE_PCFRAME( " MD5 checksum = " );
+      for ( auto value : checksumFrame ) { TRACE_PCFRAME( "%02x", value ); }
+      TRACE_PCFRAME( "\n" );
+      TRACE_RECFRAME( "AtlasFrameIndex = %zu\n MD5 checksum = ", frameIdx );
+      for ( auto value : checksumFrame ) { TRACE_RECFRAME( "%02x", value ); }
+      TRACE_RECFRAME( "\n" );
+    #endif
     }
   }  // frameIdx
 

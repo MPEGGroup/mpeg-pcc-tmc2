@@ -1105,12 +1105,4 @@ void PCCGSHlsBuilder::createGsCameraModelInfoSei( AtlasTileLayerRbsp &atgl, std:
     }
   }
 
-#ifdef CONFORMANCE_TRACE
-  auto &temp = sei.getMD5ByteStrData();
-  if ( temp.size() > 0 ) {  // ajt:: creates the string for MD5sum check!
-    TRACE_HLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\n" );
-    TRACE_HLS( "SEI%02dMD5 = ", sei.getPayloadType() );
-    SEIMd5Checksum( context, temp );
-  }
-#endif
 }

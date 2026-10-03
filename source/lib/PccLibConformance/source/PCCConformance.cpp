@@ -218,10 +218,10 @@ void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &
   int64_t clockTick     = -1;
   int64_t frmPerSecMin1 = (int64_t)( 1 / aR ) - 1;
   uint8_t levelIdx      = (uint8_t)( 2 * ( levelIdc / 30.0 - 1 ) );
-  if ( levelIdx >= 6 ) {
+  if ( levelIdx >= 10 ) {
     error_rep.error(
-        " Dynamic Conformance Check Cannot Be Done: level indicator should be in multiples of 30 i.e. 30 - 105 for "
-        "levels 1 to 3.5 \n" );
+        " Dynamic Conformance Check Cannot Be Done: level indicator should be in multiples of 30 i.e. 30 - 135 for "
+        "levels 1 to 4.5 \n" );
     levelLimitTestsMatch_ = false;
     levelLimitsCount_++;
     return;

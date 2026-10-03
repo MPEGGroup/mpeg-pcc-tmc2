@@ -321,6 +321,7 @@ class PCCCodec {
   }
 
   // seiMessage
+  void deriveTilePartitions( AtlasSequenceParameterSetRbsp &asps, AtlasFrameParameterSetRbsp &afps );
   void aspsCommonByteString( std::vector<uint8_t> &stringByte, AtlasSequenceParameterSetRbsp &asps );
   void aspsApplicationByteString( std::vector<uint8_t>          &strinByte,
                                   AtlasSequenceParameterSetRbsp &asps,

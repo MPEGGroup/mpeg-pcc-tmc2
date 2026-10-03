@@ -41,11 +41,25 @@ using namespace pcc;
 
 namespace {
 constexpr size_t ATLAS_INDEX = 0;
+
+#ifdef CONFORMANCE_TRACE
+void tracePictureVideo( PCCLogger &logger, PCCVideo<uint16_t, 3> &video ) {
+  size_t frameIndex = 0;
+  for ( auto &image : video ) {
+    logger.tracePicture( " IdxOutOrderCntVal = %zu, ", frameIndex++ );
+    logger.tracePicture( " MD5checksumChan0 = %s, ", image.computeMD5( 0 ).c_str() );
+    logger.tracePicture( " MD5checksumChan1 = %s, ", image.computeMD5( 1 ).c_str() );
+    logger.tracePicture( " MD5checksumChan2 = %s \n", image.computeMD5( 2 ).c_str() );
+  }
+  logger.tracePicture( "Width = %zu, Height = %zu \n", video.getWidth(), video.getHeight() );
+}
+#endif
 }  // namespace
 
 void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
                                 PCCHighLevelSyntax           &hls,
-                                const PCCGSEncoderParameters &params ) {
+                                const PCCGSEncoderParameters &params,
+                                PCCLogger                    &logger ) {
   auto vps = hls.getVpsList().front();
 
   const uint8_t geometryBitDepth  = static_cast<uint8_t>( params.geometryBitDepth2D_ );
@@ -55,13 +69,18 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
                                                                                      : params.attributeBitDepth2D_ );
 
   if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) {
-    encodeVideo( frames.geometry, PCCVideoType::VIDEO_GEOMETRY, hls, params, params.geometryQP_, geometryBitDepth,
-                 params.geometryVideoEncoderConfig_ );
+    encodeVideo( frames.geometry, PCCVideoType::VIDEO_GEOMETRY, hls, params,
+           frames.geometryReconstructed, params.geometryQP_, geometryBitDepth,
+           params.geometryVideoEncoderConfig_ );
   }
 
   if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
     auto  &ai             = vps.getAttributeInformation( ATLAS_INDEX );
     size_t attributeCount = ai.getAttributeCount();
+    frames.attributesReconstructed.resize( attributeCount );
+    for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
+      frames.attributesReconstructed[attributeIdx].resize( ai.getAttributeDimensionPartitionsMinus1( attributeIdx ) + 1 );
+    }
 
     for ( size_t attributeIdx = 0; attributeIdx < attributeCount; attributeIdx++ ) {
       auto   attributeType  = ai.getAttributeTypeId( attributeIdx );
@@ -69,9 +88,10 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
 
       for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; partitionIdx++ ) {
         PCCVideoType videoType = getVideoTypeByAttributeType( attributeType, partitionIdx );
-        encodeVideo( frames.attributes[attributeIdx][partitionIdx], videoType, hls, params,
+  encodeVideo( frames.attributes[attributeIdx][partitionIdx], videoType, hls, params,
+               frames.attributesReconstructed[attributeIdx][partitionIdx],
                      getVideoQPByAttributeType( attributeType, params ), attributeBitDepth,
-                     params.attributeVideoEncoderConfig_ );
+               params.attributeVideoEncoderConfig_ );
       }
     }
   }
@@ -79,19 +99,46 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
   if ( vps.getVpsPackedVideoExtension().getPackedVideoPresentFlag( ATLAS_INDEX ) ) {
     auto &pin       = vps.getVpsPackedVideoExtension().getPackingInformation( ATLAS_INDEX );
     auto  mapsCount = pin.getPackedMapCountMinus1() + 1;
+    frames.packedReconstructed.resize( mapsCount );
 
     for ( size_t packedMapIndex = 0; packedMapIndex < mapsCount; packedMapIndex++ ) {
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
-                   getPackedVideoQP( packedMapIndex, params ), packedBitDepth, params.packedVideoEncoderConfig_ );
+                   frames.packedReconstructed[packedMapIndex], getPackedVideoQP( packedMapIndex, params ),
+                   packedBitDepth,
+                   params.packedVideoEncoderConfig_ );
+    }
+
+  }
+
+#ifdef CONFORMANCE_TRACE
+  if ( vps.getVpsPackedVideoExtension().getPackedVideoPresentFlag( ATLAS_INDEX ) ) {
+    for ( auto &video : frames.packedReconstructed ) { tracePictureVideo( logger, video ); }
+  }
+
+  logger.tracePicture( "Geometry\nMapIdx = 0, AuxiliaryVideoFlag = 0\n" );
+  if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) { tracePictureVideo( logger, frames.geometryReconstructed ); }
+
+  auto &ai = vps.getAttributeInformation( ATLAS_INDEX );
+  for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
+    const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
+    for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
+      logger.tracePicture( "Attribute\n" );
+      logger.tracePicture( "AttrIdx = %zu, AttrPartIdx = %zu, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
+                           attributeIdx, partitionIdx, ai.getAttributeTypeId( attributeIdx ) );
+      if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
+        tracePictureVideo( logger, frames.attributesReconstructed[attributeIdx][partitionIdx] );
+      }
     }
   }
+#endif
 }
 
 void PCCGSVideoEncoder::encodeVideo( PCCVideo<uint16_t, 3>        &videoFrames,
                                      PCCVideoType                  videoType,
                                      PCCHighLevelSyntax           &hls,
                                      const PCCGSEncoderParameters &params,
+                                     PCCVideo<uint16_t, 3>        &reconstructedVideo,
                                      const int32_t                 videoQP,
                                      const uint8_t                 bitDepth,
                                      const std::string            &encoderConfig ) {
@@ -154,6 +201,7 @@ void PCCGSVideoEncoder::encodeVideo( PCCVideo<uint16_t, 3>        &videoFrames,
   PCCVideo<uint16_t, 3> videoRec;
   auto                  encoder = PCCVirtualVideoEncoder<uint16_t>::create( params.videoCodecId_ );
   encoder->encode( videoFrames, encParams, bitstream, videoRec );
+  reconstructedVideo = videoRec;
   if ( params.keepIntermediateFiles_ ) { bitstream.write( binFileName ); }
   bitstream.byteStreamToSampleStream();
   if ( params.keepIntermediateFiles_ ) { videoRec.write( recYuvFileName, nbyte ); }

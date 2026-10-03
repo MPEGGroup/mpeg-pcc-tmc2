@@ -33,8 +33,10 @@
 
 #include "PCCGSEncoder.h"
 #include "PCCBitstreamWriter.h"
+#include "PCCGSConformance.h"
 
 using namespace pcc;
+
 
 PCCGSEncoder::PCCGSEncoder() {}
 
@@ -75,12 +77,19 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
     fillPackingInfoForLoD( hls_, params );
   }
 
+#ifdef CONFORMANCE_TRACE
+  PCCGSConformance::traceConformance( hls_, logger );
+#endif
+
   // 5. Generate maps (geometry, attributes, packed)
   auto videoFrames = mapGenerator_.generate( inputPointCloud, params, patchResult.patches, hls_, patchResult.mapWidth,
                                              patchResult.mapHeight );
 
   // 6. Encode videos
-  videoEncoder_.encode( videoFrames, hls_, params );
+  videoEncoder_.encode( videoFrames, hls_, params, logger );
+#ifdef CONFORMANCE_TRACE
+  PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames, logger );
+#endif
 
   // 7. Generate V3C units and finalize bitstream
   PCCBitstreamWriter bitstreamWriter;

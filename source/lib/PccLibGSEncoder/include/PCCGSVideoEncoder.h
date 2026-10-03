@@ -59,7 +59,10 @@ class PCCGSVideoEncoder {
    * @param hls High-level syntax for bitstream creation
    * @param params Encoder parameters
    */
-  void encode( PCCGSVideoFrames &frames, PCCHighLevelSyntax &hls, const PCCGSEncoderParameters &params );
+  void encode( PCCGSVideoFrames &frames,
+               PCCHighLevelSyntax &hls,
+               const PCCGSEncoderParameters &params,
+               PCCLogger &logger );
 
  private:
   /**
@@ -69,6 +72,7 @@ class PCCGSVideoEncoder {
                     PCCVideoType                  videoType,
                     PCCHighLevelSyntax           &hls,
                     const PCCGSEncoderParameters &params,
+                    PCCVideo<uint16_t, 3>        &reconstructedVideo,
                     int32_t                       videoQP,
                     uint8_t                       bitDepth,
                     const std::string            &encoderConfig );
