@@ -90,6 +90,8 @@ class PCCGSEncoder {
   // State
   PCCHighLevelSyntax hls_;
   PCCBitstreamStat   bitstreamStat_;
+  uint8_t            requiredLevelIdc_ = 0;
+  bool               requiredTierFlag_ = false;
 };
 
 }  // namespace pcc

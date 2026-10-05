@@ -53,18 +53,28 @@ class PCCConformance {
  public:
   PCCConformance();
   ~PCCConformance();
-  void check( const PCCConformanceParameters &params );
+  void check( const PCCConformanceParameters &params,
+              uint8_t profileReconstructionIdc = 0,
+              uint64_t gsAggregateBitrateKbps = 0,
+              bool gsBitrateAvailable = false,
+              bool gsTierFlag = false );
 
  private:
   bool compareLogFiles( std::string &, std::string &, const std::vector<std::string> &, KeyValMaps &, KeyValMaps & );
+  void checkGsLevelLimits( uint8_t, double, KeyValMaps &, bool );
+  void checkGsPictureLevelLimits( uint8_t,
+                                  double,
+                                  const KeyValMaps &,
+                                  const KeyValMaps &,
+                                  uint64_t,
+                                  bool,
+                                  bool );
   void checkLevelLimits( uint8_t, double, KeyValMaps &, bool );
   template <typename T>
   inline bool checkLimit( const std::string &keyVal, T &, T & );
   template <typename T>
   inline void convertString( const std::string &keyValue, T &val );
 
-  size_t levelLimitsCount_;
-  size_t levelLimitsExceedCount_;
   size_t logFilesCount_;
   size_t logFilesMatchCount_;
   bool   logFileTestsMatch_;

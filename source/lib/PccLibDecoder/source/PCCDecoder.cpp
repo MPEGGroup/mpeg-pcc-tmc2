@@ -1013,7 +1013,7 @@ void PCCDecoder::createPatchFrameDataStructure( PCCContext &context ) {
         auto &temp    = seiVpcc->getMD5ByteStrData();
         if ( temp.size() > 0 ) {
           TRACE_HLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\n" );
-          TRACE_HLS( "SEI%02dMD5 = ", seiVpcc->getPayloadType() );
+          TRACE_HLS( "SEI%02d-%02dMD5 = ", seiVpcc->getPayloadType(), sei->getVpccPayloadType() );
           SEIMd5Checksum( context, temp );
         }
       }

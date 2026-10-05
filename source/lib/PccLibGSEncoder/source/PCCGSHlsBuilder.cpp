@@ -137,12 +137,12 @@ void PCCGSHlsBuilder::initializeV3CHls( PCCHighLevelSyntax            &hls,
 
   // V3C profile/tier/level related parameters
   auto &ptl = vps.getProfileTierLevel();
-  ptl.setTierFlag( TIER_FLAG );
+  ptl.setTierFlag( params.tierFlag_ == 1 );
   ptl.setProfileCodecGroupIdc( detectCodecGroupIdc( params ) );
   ptl.setProfileToolsetIdc( PROFILE_TOOLSET_IDC );
   ptl.setProfileReconstructionIdc( PROFILE_RECONSTRUCTION_IDC );
   ptl.setPriorityOrderEnableFlag( params.ptlPriorityOrderEnableFlag_ );
-  ptl.setLevelIdc( LEVEL_IDC );
+  ptl.setLevelIdc( static_cast<uint8_t>( params.levelIdc_ == 0 ? 180 : params.levelIdc_ ) );
   ptl.setToolConstraintsPresentFlag( false );
 
   // geometry information

@@ -371,8 +371,26 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
 
 #ifdef CONFORMANCE_TRACE
       if ( conformanceParams.checkConformance_ ) {
-        conformanceParams.levelIdc_ = context.getVps().getProfileTierLevel().getLevelIdc();
-        conformance.check( conformanceParams );
+        auto &profile = context.getVps().getProfileTierLevel();
+        conformanceParams.levelIdc_ = profile.getLevelIdc();
+        uint64_t maxGsAggregateBitrateKbps = 0;
+        bool     gsBitrateAvailable = false;
+        if ( profile.getProfileReconstructionIdc() == 3 && reconstructs.getFrameCount() > 0 ) {
+          const uint64_t frames = reconstructs.getFrameCount();
+          const uint64_t frameRate = conformanceParams.fps_;
+          const uint64_t denominator = frames * 1000;
+          uint64_t totalVideoBytes = 0;
+          for ( size_t videoIndex = 0; videoIndex < context.getVideoBitstreamCount(); ++videoIndex ) {
+            totalVideoBytes += context.getVideoBitstream( videoIndex ).size();
+          }
+          if ( totalVideoBytes > 0 && denominator > 0 ) {
+            const uint64_t numerator = totalVideoBytes * 8 * frameRate;
+            maxGsAggregateBitrateKbps = ( numerator + denominator - 1 ) / denominator;
+            gsBitrateAvailable = true;
+          }
+        }
+        conformance.check( conformanceParams, profile.getProfileReconstructionIdc(), maxGsAggregateBitrateKbps,
+                           gsBitrateAvailable, profile.getTierFlag() );
       }
 #endif
 

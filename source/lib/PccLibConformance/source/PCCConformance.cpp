@@ -38,21 +38,24 @@ using namespace std;
 using namespace pcc;
 
 PCCConformance::PCCConformance() :
-    levelLimitsCount_( 0 ),
-    levelLimitsExceedCount_( 0 ),
     logFilesCount_( 0 ),
     logFilesMatchCount_( 0 ),
     logFileTestsMatch_( true ),
     levelLimitTestsMatch_( true ) {}
 PCCConformance::~PCCConformance() {}
 
-void PCCConformance::check( const PCCConformanceParameters &params ) {
+void PCCConformance::check( const PCCConformanceParameters &params,
+                            uint8_t profileReconstructionIdc,
+                            uint64_t gsAggregateBitrateKbps,
+                            bool gsBitrateAvailable,
+                            bool gsTierFlag ) {
   PCCErrorMessage errMsg;
   double          aR = 1. / (double)params.fps_;
   KeyValMaps      key_val_decA, key_val_decB;
+  KeyValMaps      gsAtlasLevelData;
   logFilesCount_      = 0;
   logFilesMatchCount_ = 0;
-  levelLimitsCount_   = 0;
+  size_t levelLimitTestsPassed = 0;
   cout << "\n MPEG PCC Conformance v" << TMC2_VERSION_MAJOR << "." << TMC2_VERSION_MINOR << endl;
 
   std::string fileDecA = params.path_ + "enc_bitstream_md5.txt";
@@ -88,11 +91,16 @@ void PCCConformance::check( const PCCConformanceParameters &params ) {
     std::string tmp = fileDecA + " with " + fileDecB;
     errMsg.warn( "\n ******* Please Check ******* \n", tmp );
   }
+  if ( profileReconstructionIdc == 3 ) { gsAtlasLevelData = key_val_decB; }
   cout << "^^^^^^ Atlas Log Files " << ( logFileTestsMatch_ ? "MATCH" : "DIFF" ) << std::endl;
 
   cout << "\n ^^^^^^ Atlas Level Limits Test  ^^^^^^ \n";
   levelLimitTestsMatch_ = true;
-  checkLevelLimits( params.levelIdc_, aR, key_val_decB, true );
+  if ( profileReconstructionIdc == 3 )
+    checkGsLevelLimits( params.levelIdc_, aR, key_val_decB, true );
+  else
+    checkLevelLimits( params.levelIdc_, aR, key_val_decB, true );
+  if ( levelLimitTestsMatch_ ) { levelLimitTestsPassed++; }
   cout << "^^^^^^ Atlas Level Limits: " << ( levelLimitTestsMatch_ ? "MATCH" : "DIFF" ) << std::endl;
 
   key_val_decA.clear();
@@ -122,7 +130,11 @@ void PCCConformance::check( const PCCConformanceParameters &params ) {
 
   cout << "\n ^^^^^^ Point Cloud Frame Level Limits Test  ^^^^^^\n";
   levelLimitTestsMatch_ = true;
-  checkLevelLimits( params.levelIdc_, aR, key_val_decB, false );
+  if ( profileReconstructionIdc == 3 )
+    checkGsLevelLimits( params.levelIdc_, aR, key_val_decB, false );
+  else
+    checkLevelLimits( params.levelIdc_, aR, key_val_decB, false );
+  if ( levelLimitTestsMatch_ ) { levelLimitTestsPassed++; }
   cout << "^^^^^^ Point Cloud Frame Level Limits: " << ( levelLimitTestsMatch_ ? "MATCH" : "DIFF" ) << std::endl;
 
   key_val_decA.clear();
@@ -150,9 +162,20 @@ void PCCConformance::check( const PCCConformanceParameters &params ) {
   }
   cout << "^^^^^^  Picture Log Files: " << ( logFileTestsMatch_ ? "MATCH" : "DIFF" ) << std::endl;
 
+  size_t levelLimitTestsTotal = 2;
+  if ( profileReconstructionIdc == 3 ) {
+    cout << "\n ^^^^^^ Picture Level Limits Test (GS H.13/H.14) ^^^^^^\n";
+    levelLimitTestsMatch_ = true;
+    checkGsPictureLevelLimits( params.levelIdc_, aR, gsAtlasLevelData, key_val_decB, gsAggregateBitrateKbps,
+                               gsBitrateAvailable, gsTierFlag );
+    if ( levelLimitTestsMatch_ ) { levelLimitTestsPassed++; }
+    cout << "^^^^^^ Picture Level Limits: " << ( levelLimitTestsMatch_ ? "MATCH" : "DIFF" ) << std::endl;
+    levelLimitTestsTotal++;
+  }
+
   cout << "\n File Check Tests (matched / total): " << logFilesMatchCount_ << " / " << logFilesCount_ << std::endl;
-  cout << "\n Level Limits Tests ( passed / total): " << ( levelLimitsCount_ - levelLimitsExceedCount_ ) << " / "
-       << levelLimitsCount_ << std::endl;
+    cout << "\n Level Limits Tests ( passed / total): " << levelLimitTestsPassed << " / " << levelLimitTestsTotal
+      << std::endl;
 }
 
 bool PCCConformance::compareLogFiles( std::string                    &fNameEnc,
@@ -207,6 +230,127 @@ bool PCCConformance::compareLogFiles( std::string                    &fNameEnc,
   return true;
 }
 
+void PCCConformance::checkGsLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &key_val_map, bool atlasFlag ) {
+  const size_t  levelCount = sizeof( GSLevelTable ) / sizeof( GSLevelTable[0] );
+  size_t        levelIdx = 0;
+  while ( levelIdx < levelCount && GSLevelIdcTable[levelIdx] != levelIdc ) { levelIdx++; }
+  const uint64_t frameRate = aR > 0.0 ? static_cast<uint64_t>( 1.0 / aR + 0.5 ) : 0;
+  cout << "\nGS level-limit check: levelIdc=" << static_cast<size_t>( levelIdc ) << ", tableIndex="
+       << static_cast<size_t>( levelIdx ) << ", scope=" << ( atlasFlag ? "Atlas" : "PointCloud" )
+       << ", fps=" << frameRate << ", records=" << key_val_map.size() << endl;
+  if ( levelIdx >= levelCount || frameRate == 0 ) {
+    cout << "GS dynamic conformance check cannot be done for this level or frame rate." << endl;
+    levelLimitTestsMatch_ = false;
+    return;
+  }
+
+  const auto checkGsMetric = [&]( const std::string &name, uint64_t value, uint64_t limit ) {
+    const bool withinLimit = value <= limit;
+    cout << "  " << name << ": actual=" << value << ", limit=" << limit << " => "
+         << ( withinLimit ? "PASS" : "FAIL" ) << endl;
+    if ( !withinLimit ) {
+      cout << "  " << name << " exceeds the GS level limit." << endl;
+      levelLimitTestsMatch_ = false;
+    }
+  };
+
+  for ( const auto &record : key_val_map ) {
+    for ( const auto &entry : record ) {
+      if ( entry.first == "AtlasFrameIndex" ) { continue; }
+      size_t value = 0;
+      if ( atlasFlag ) {
+        if ( entry.first == "VPSMapCount" ) {
+          convertString( entry.second, value );
+          checkGsMetric( entry.first, value, GSLevelTable[levelIdx][LevelMapCountGS] );
+        } else if ( entry.first == "AttributeCount" ) {
+          convertString( entry.second, value );
+          checkGsMetric( entry.first, value, GSLevelTable[levelIdx][MaxGSNumAttributeCount] );
+        } else if ( entry.first == "AttributeDimension" ) {
+          convertString( entry.second, value );
+          checkGsMetric( entry.first, value, GSLevelTable[levelIdx][MaxGSNumAttributeDims] );
+        }
+      } else if ( entry.first == "NumRawPoints" ) {
+        convertString( entry.second, value );
+        checkGsMetric( entry.first, value, GSLevelTable[levelIdx][MaxGSSize] );
+        checkGsMetric( "NumRawPointsPerSecond", static_cast<uint64_t>( value ) * frameRate,
+                       GSLevelTable[levelIdx][MaxGSPerSec] );
+      }
+    }
+  }
+}
+
+void PCCConformance::checkGsPictureLevelLimits( uint8_t levelIdc,
+                                                double aR,
+                                                const KeyValMaps &atlasRecords,
+                                                const KeyValMaps &pictureRecords,
+                                                uint64_t aggregateBitrateKbps,
+                                                bool bitrateAvailable,
+                                                bool tierFlag ) {
+  const size_t levelCount = sizeof( GSLevelTable ) / sizeof( GSLevelTable[0] );
+  size_t       levelIdx   = 0;
+  while ( levelIdx < levelCount && GSLevelIdcTable[levelIdx] != levelIdc ) { levelIdx++; }
+  const uint64_t frameRate = aR > 0.0 ? static_cast<uint64_t>( 1.0 / aR + 0.5 ) : 0;
+  cout << "GS picture-level check: levelIdc=" << static_cast<size_t>( levelIdc ) << ", tableIndex=" << levelIdx
+       << ", fps=" << frameRate << ", pictures=" << pictureRecords.size() << endl;
+  if ( levelIdx >= levelCount || frameRate == 0 ) {
+    cout << "GS picture conformance check cannot be done for this level or frame rate." << endl;
+    levelLimitTestsMatch_ = false;
+    return;
+  }
+
+  const auto checkGsMetric = [&]( const std::string &name, uint64_t value, uint64_t limit ) {
+    const bool withinLimit = value <= limit;
+    cout << "  " << name << ": actual=" << value << ", limit=" << limit << " => "
+         << ( withinLimit ? "PASS" : "FAIL" ) << endl;
+    if ( !withinLimit ) {
+      cout << "  " << name << " exceeds the GS level limit." << endl;
+      levelLimitTestsMatch_ = false;
+    }
+  };
+
+  for ( const auto &record : atlasRecords ) {
+    const auto patchCount = record.find( "AtlasTotalNumRawPatches" );
+    if ( patchCount == record.end() ) { continue; }
+    size_t value = 0;
+    convertString( patchCount->second, value );
+    checkGsMetric( "AtlasTotalNumRawPatchesPerSecond", static_cast<uint64_t>( value ) * frameRate,
+                   GSLevelTable[levelIdx][MaxGSRawPatchesPerSec] );
+  }
+
+  uint64_t maxPictureSize = 0;
+  uint64_t totalLumaSamples = 0;
+  size_t   pictureCount = 0;
+  for ( const auto &record : pictureRecords ) {
+    const auto widthEntry = record.find( "Width" );
+    const auto heightEntry = record.find( "Height" );
+    if ( widthEntry == record.end() || heightEntry == record.end() ) { continue; }
+    size_t width = 0;
+    size_t height = 0;
+    convertString( widthEntry->second, width );
+    convertString( heightEntry->second, height );
+    const uint64_t pictureSize = static_cast<uint64_t>( width ) * height;
+    maxPictureSize = std::max( maxPictureSize, pictureSize );
+    totalLumaSamples += pictureSize;
+    pictureCount++;
+  }
+  if ( pictureCount == 0 ) {
+    cout << "  Picture dimensions unavailable in picture log." << endl;
+    levelLimitTestsMatch_ = false;
+  } else {
+    checkGsMetric( "MaxPictureSize", maxPictureSize, GSLevelTable[levelIdx][MaxGSPictureSize] );
+    checkGsMetric( "AggregateLumaSampleRate", totalLumaSamples * frameRate,
+                   GSLevelTable[levelIdx][MaxGSAggregateLumaSr] );
+  }
+
+  if ( bitrateAvailable ) {
+    const size_t bitrateLimitIndex = tierFlag ? MaxGSAggregateBitRateTier1 : MaxGSAggregateBitRateTier0;
+    checkGsMetric( "MaxAggregateBitrateKbps", aggregateBitrateKbps, GSLevelTable[levelIdx][bitrateLimitIndex] );
+  } else {
+    cout << "  MaxAggregateBitrateKbps: unavailable from this conformance invocation." << endl;
+    levelLimitTestsMatch_ = false;
+  }
+}
+
 void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &key_val_map, bool atlasFlag ) {
   std::map<std::string, size_t> maxLevelLimit;
   std::map<std::string, size_t> maxLevelLimitPerSecond;
@@ -218,12 +362,14 @@ void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &
   int64_t clockTick     = -1;
   int64_t frmPerSecMin1 = (int64_t)( 1 / aR ) - 1;
   uint8_t levelIdx      = (uint8_t)( 2 * ( levelIdc / 30.0 - 1 ) );
+    cout << "\nLevel-limit check: levelIdc=" << static_cast<size_t>( levelIdc ) << ", tableIndex="
+      << static_cast<size_t>( levelIdx ) << ", scope=" << ( atlasFlag ? "Atlas" : "PointCloud" )
+      << ", fps=" << ( aR > 0.0 ? 1.0 / aR : 0.0 ) << ", records=" << key_val_map.size() << endl;
   if ( levelIdx >= 10 ) {
     error_rep.error(
         " Dynamic Conformance Check Cannot Be Done: level indicator should be in multiples of 30 i.e. 30 - 135 for "
         "levels 1 to 4.5 \n" );
     levelLimitTestsMatch_ = false;
-    levelLimitsCount_++;
     return;
   }
 
@@ -267,10 +413,11 @@ void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &
         clockTick++;
       }
       if ( !maxLevelLimit.count( kvp.first ) ) continue;
-      if ( !checkLimit( kvp.second, maxLevelLimit[kvp.first], value ) ) {
+      const bool withinLimit = checkLimit( kvp.second, maxLevelLimit[kvp.first], value );
+      cout << "  " << kvp.first << ": actual=" << value << ", limit=" << maxLevelLimit[kvp.first]
+           << " => " << ( withinLimit ? "PASS" : "FAIL" ) << endl;
+      if ( !withinLimit ) {
         cout << "\n" << kvp.first << " Value : " << value << " Exceeds Max. Limit " << maxLevelLimit[kvp.first] << endl;
-        levelLimitsExceedCount_++;
-        levelLimitsCount_++;
         levelLimitTestsMatch_ = false;
       }
       if ( kvp.first == agrData[0] || kvp.first == agrData[1] || kvp.first == agrData[2] ) {
@@ -288,9 +435,11 @@ void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &
       if ( clockTick >= frmPerSecMin1 ) {
         // cout << " \nAggregate Data @ clockTick = " << clockTick << "\n";
         for ( int n = 0; n < 3; n++ ) {
-          // cout << totalPerSec.data_[n] << ", " << endl;
           maxValue = maxLevelLimitPerSecond[agrData[n]];
-          if ( totalPerSec.data_[n] > maxValue ) {
+          const bool withinLimit = totalPerSec.data_[n] <= maxValue;
+          cout << "  " << agrData[n] << " per-second window: actual=" << totalPerSec.data_[n]
+               << ", limit=" << maxValue << " => " << ( withinLimit ? "PASS" : "FAIL" ) << endl;
+          if ( !withinLimit ) {
             printf( " %s MaxPerSec %zu Exceeds Table A-6 Specified Limit %zu \n", agrData[n].c_str(),
                     totalPerSec.data_[n], maxValue );
             levelLimitTestsMatch_ = false;
@@ -301,7 +450,6 @@ void PCCConformance::checkLevelLimits( uint8_t levelIdc, double aR, KeyValMaps &
       }
     }
   }
-  levelLimitsCount_++;
 }
 
 template <typename T>

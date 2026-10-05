@@ -91,6 +91,27 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames, logger );
 #endif
 
+  if ( params.levelIdc_ == 0 ) {
+    constexpr size_t GS_CTC_FRAME_RATE = 30;
+    int              selectedTierFlag  = params.tierFlag_;
+    const uint8_t frameLevelIdc =
+        PCCGSConformance::determineLevelIdc( hls_, videoFrames, GS_CTC_FRAME_RATE, selectedTierFlag );
+    if ( params.tierFlag_ == 2 ) { requiredTierFlag_ = requiredTierFlag_ || selectedTierFlag == 1; }
+    else { requiredTierFlag_ = params.tierFlag_ == 1; }
+    requiredLevelIdc_ = std::max( requiredLevelIdc_, frameLevelIdc );
+  } else {
+    const uint8_t requestedLevelIdc = PCCGSConformance::closestLevelIdc( params.levelIdc_ );
+    if ( params.levelIdc_ != requestedLevelIdc ) {
+      std::cout << "Requested levelIdc=" << params.levelIdc_ << " mapped to nearest GS levelIdc="
+                << static_cast<size_t>( requestedLevelIdc ) << std::endl;
+    }
+    requiredLevelIdc_ = std::max( requiredLevelIdc_, requestedLevelIdc );
+    requiredTierFlag_ = params.tierFlag_ == 1;
+  }
+  auto &profile = hls_.getVpsList().front().getProfileTierLevel();
+  profile.setLevelIdc( requiredLevelIdc_ );
+  profile.setTierFlag( requiredTierFlag_ );
+
   // 7. Generate V3C units and finalize bitstream
   PCCBitstreamWriter bitstreamWriter;
   bitstreamWriter.setLogger( logger );

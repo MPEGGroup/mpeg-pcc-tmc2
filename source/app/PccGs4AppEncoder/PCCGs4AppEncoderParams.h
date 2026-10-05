@@ -492,6 +492,14 @@ bool parseParameters( int                           argc,
       encoderParams.attributeOrder_,
       "Comma-separated AttributeTypeId integers for VPS/V3C attribute order "
       "(e.g. '2,5,6,7' = opacity,SH,scale,rotation). Empty = default order." )
+    ( "tierFlag",
+      encoderParams.tierFlag_,
+      encoderParams.tierFlag_,
+      "V3C profile tier flag (0: tier 0, 1: tier 1, 2: automatic)" )
+    ( "levelIdc",
+      encoderParams.levelIdc_,
+      encoderParams.levelIdc_,
+      "V3C level IDC (0: select automatically, default: 180)" )
     ( "ptlPriorityOrderEnableFlag",
       encoderParams.ptlPriorityOrderEnableFlag_,
       encoderParams.ptlPriorityOrderEnableFlag_,
@@ -535,6 +543,19 @@ bool parseParameters( int                           argc,
 
   // LoD is enabled if lodSplitRatios has 2 or more entries
   if ( encoderParams.lodSplitRatios_.size() >= 2 ) { encoderParams.lodEnabled_ = true; }
+
+  if ( encoderParams.tierFlag_ < 0 || encoderParams.tierFlag_ > 2 ) {
+    std::cerr << "Error: tierFlag must be 0, 1, or 2\n";
+    return false;
+  }
+  if ( encoderParams.tierFlag_ == 2 && encoderParams.levelIdc_ != 0 ) {
+    std::cerr << "Error: tierFlag=2 requires levelIdc=0\n";
+    return false;
+  }
+  if ( encoderParams.levelIdc_ > std::numeric_limits<uint8_t>::max() ) {
+    std::cerr << "Error: levelIdc must fit in the 8-bit PTL field\n";
+    return false;
+  }
 
   // report the current configuration (only in the absence of errors so
   // that errors/warnings are more obvious and in the same place).

@@ -16,6 +16,11 @@ struct GSEncoderPatchInformation;
 class PCCGSConformance {
  public:
   void check( const PCCConformanceParameters &params );
+  static uint8_t closestLevelIdc( size_t requestedLevelIdc );
+  static uint8_t determineLevelIdc( PCCHighLevelSyntax &hls,
+                                    PCCGSVideoFrames &videoFrames,
+                                    size_t frameRate,
+                                    int &tierFlag );
 #ifdef CONFORMANCE_TRACE
   static void traceConformance( PCCHighLevelSyntax &hls, PCCLogger &logger );
   static void traceConformancePointCloud( const PCCPointSet3 &source,
