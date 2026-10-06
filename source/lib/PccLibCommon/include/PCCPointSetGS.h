@@ -260,6 +260,7 @@ class PCCPointSetGS {
 
   size_t getPointCount() const { return positions_.size(); }
   bool   isEmpty() const { return positions_.empty(); }
+  std::vector<uint8_t> computeChecksum( bool reorderPoints = false ) const;
 
   void resize( size_t count ) {
     positions_.resize( count );

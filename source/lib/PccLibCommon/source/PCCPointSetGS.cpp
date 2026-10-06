@@ -33,6 +33,7 @@
 
 #include "PCCPointSetGS.h"
 #include "PCCPointSet.h"
+#include "MD5.h"
 
 #include <algorithm>
 #include <cstring>
@@ -72,6 +73,60 @@ inline T readValue( std::ifstream &ifs ) {
 }
 
 }  // namespace
+
+std::vector<uint8_t> PCCPointSetGS::computeChecksum( bool reorderPoints ) const {
+  const size_t pointSize = 12 + ( withColors_ ? 3 : 0 ) + ( withRotations_ ? 16 : 0 ) +
+                           ( withScales_ ? 12 : 0 ) + ( withOpacities_ ? 4 : 0 ) +
+                           ( withSphericalHarmonics_ ? 4 * GSSphericalHarmonics::MAX_SH_COEFFS * 3 : 0 );
+  std::vector<uint8_t> bytes;
+  bytes.reserve( positions_.size() * pointSize );
+  auto appendFloat = [&]( float value ) {
+    uint32_t bits;
+    static_assert( sizeof( bits ) == sizeof( value ) );
+    std::memcpy( &bits, &value, sizeof( bits ) );
+    for ( size_t byteIndex = 0; byteIndex < 4; ++byteIndex ) {
+      bytes.push_back( ( bits >> ( 8 * byteIndex ) ) & 0xFF );
+    }
+  };
+  for ( size_t pointIndex = 0; pointIndex < positions_.size(); ++pointIndex ) {
+    for ( size_t axis = 0; axis < 3; ++axis ) { appendFloat( positions_[pointIndex][axis] ); }
+    if ( withColors_ ) {
+      for ( size_t channel = 0; channel < 3; ++channel ) { bytes.push_back( colors_[pointIndex][channel] ); }
+    }
+    if ( withRotations_ ) {
+      for ( size_t axis = 0; axis < 4; ++axis ) { appendFloat( rotations_[pointIndex][axis] ); }
+    }
+    if ( withScales_ ) {
+      for ( size_t axis = 0; axis < 3; ++axis ) { appendFloat( scales_[pointIndex][axis] ); }
+    }
+    if ( withOpacities_ ) { appendFloat( opacities_[pointIndex] ); }
+    if ( withSphericalHarmonics_ ) {
+      for ( size_t coefficient = 0; coefficient < GSSphericalHarmonics::MAX_SH_COEFFS; ++coefficient ) {
+        for ( size_t channel = 0; channel < 3; ++channel ) {
+          appendFloat( sphericalHarmonics_[pointIndex][coefficient][channel] );
+        }
+      }
+    }
+  }
+  MD5 md5;
+  uint8_t attributes = ( withColors_ ? 1 : 0 ) | ( withRotations_ ? 2 : 0 ) | ( withScales_ ? 4 : 0 ) |
+                       ( withOpacities_ ? 8 : 0 ) | ( withSphericalHarmonics_ ? 16 : 0 );
+  md5.update( &attributes, 1 );
+  if ( reorderPoints ) {
+    std::vector<size_t> order( positions_.size() );
+    for ( size_t pointIndex = 0; pointIndex < order.size(); ++pointIndex ) { order[pointIndex] = pointIndex; }
+    std::sort( order.begin(), order.end(), [&]( size_t first, size_t second ) {
+      return std::lexicographical_compare( bytes.begin() + first * pointSize, bytes.begin() + ( first + 1 ) * pointSize,
+                                           bytes.begin() + second * pointSize, bytes.begin() + ( second + 1 ) * pointSize );
+    } );
+    for ( auto pointIndex : order ) { md5.update( bytes.data() + pointIndex * pointSize, pointSize ); }
+  } else if ( !bytes.empty() ) {
+    md5.update( bytes.data(), bytes.size() );
+  }
+  std::vector<uint8_t> digest( MD5_DIGEST_STRING_LENGTH );
+  md5.finalize( digest.data() );
+  return digest;
+}
 
 PCCPointGS PCCPointSetGS::computeCentroid() const {
   PCCPointGSD  centroid( 0.0, 0.0, 0.0 );

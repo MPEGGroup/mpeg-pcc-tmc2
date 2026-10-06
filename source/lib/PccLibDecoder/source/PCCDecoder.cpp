@@ -1442,6 +1442,11 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
     aspsApplicationByteString( highLevelAtlasData, asps, afps );
     afpsCommonByteString( highLevelAtlasData, context, afpsIndex, frameIndex );
     afpsApplicationByteString( highLevelAtlasData, asps, afps );
+    if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
+      auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
+      aapsCommonByteString( highLevelAtlasData, aaps );
+      aapsApplicationByteString( highLevelAtlasData, aaps );
+    }
 
     if ( sei.getHashType() == 0 ) {
       std::vector<uint8_t> encMD5( 16 ), decMD5( 16 );

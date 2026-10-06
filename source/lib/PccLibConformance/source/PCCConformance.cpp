@@ -150,6 +150,21 @@ void PCCConformance::check( const PCCConformanceParameters &params,
   cout << "^^^^^^ Post Reconstruction Point Cloud Frame Log Files: " << ( logFileTestsMatch_ ? "MATCH" : "DIFF" )
        << std::endl;
 
+  if ( profileReconstructionIdc == 3 ) {
+    key_val_decA.clear();
+    key_val_decB.clear();
+    logFileTestsMatch_ = true;
+    cout << "\n ^^^^^^ Post Adaptation Point Cloud Frame Log Files Check ^^^^^^ \n";
+    fileDecA = params.path_ + "enc_adapt_pcframe_log.txt";
+    fileDecB = params.path_ + "dec_adapt_pcframe_log.txt";
+    if ( !compareLogFiles( fileDecA, fileDecB, recPcframeKeys, key_val_decA, key_val_decB ) ) {
+      std::string tmp = fileDecA + " with " + fileDecB;
+      errMsg.warn( "\n ******* Please Check ******* \n", tmp );
+    }
+    cout << "^^^^^^ Post Adaptation Point Cloud Frame Log Files: " << ( logFileTestsMatch_ ? "MATCH" : "DIFF" )
+         << std::endl;
+  }
+
   key_val_decA.clear();
   key_val_decB.clear();
   logFileTestsMatch_ = true;

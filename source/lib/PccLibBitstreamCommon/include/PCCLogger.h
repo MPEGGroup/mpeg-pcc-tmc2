@@ -47,6 +47,7 @@ enum PCCLoggerType {
                   // tiles?
   LOG_PCFRAME,    // *_pcframe_log.txt	output point cloud frame log	(mandatory)
   LOG_RECFRAME,   // *_rec_pcframe_log.txt	output reconstructed point cloud frame log	(mandatory)
+  LOG_ADAPTFRAME,
   LOG_PICTURE,    // *_picture_log.txt	output point cloud frame log	(mandatory)
   LOG_BITSTRMD5,  // *_bistream_md5.txt	bitstream md5	(mandatory)
 #ifdef BITSTREAM_TRACE
@@ -71,6 +72,7 @@ static const std::string get( PCCLoggerType type ) {
     case LOG_TILES: return std::string( "_tile_log.txt" );
     case LOG_PCFRAME: return std::string( "_pcframe_log.txt" );
     case LOG_RECFRAME: return std::string( "_rec_pcframe_log.txt" );
+    case LOG_ADAPTFRAME: return std::string( "_adapt_pcframe_log.txt" );
     case LOG_PICTURE: return std::string( "_picture_log.txt" );
     case LOG_BITSTRMD5: return std::string( "_bitstream_md5.txt" );
 #ifdef BITSTREAM_TRACE
@@ -176,6 +178,10 @@ class PCCLogger {
   template <typename... Args>
   inline void traceRecFrame( const char *format, Args... args ) {
     trace( LOG_RECFRAME, format, args... );
+  }
+  template <typename... Args>
+  inline void traceAdaptFrame( const char *format, Args... args ) {
+    trace( LOG_ADAPTFRAME, format, args... );
   }
   template <typename... Args>
   inline void tracePicture( const char *format, Args... args ) {

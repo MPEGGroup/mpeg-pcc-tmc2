@@ -88,7 +88,9 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   // 6. Encode videos
   videoEncoder_.encode( videoFrames, hls_, params, logger );
 #ifdef CONFORMANCE_TRACE
-  PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames, logger );
+  if ( !PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames, logger ) ) {
+    return -1;
+  }
 #endif
 
   if ( params.levelIdc_ == 0 ) {

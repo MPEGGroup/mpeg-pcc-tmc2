@@ -3,6 +3,7 @@
 #include "PCCConformanceParameters.h"
 
 #include "PCCCodec.h"
+#include "PCCAdaptation.h"
 #include "PCCContext.h"
 #include "PCCGSMapGenerator.h"
 #include "PCCGSPatchInfo.h"
@@ -239,6 +240,8 @@ class PCCGSEncoderConformanceCodec : public PCCCodec {
   using PCCCodec::afpsApplicationByteString;
   using PCCCodec::aspsApplicationByteString;
   using PCCCodec::aspsCommonByteString;
+  using PCCCodec::aapsCommonByteString;
+  using PCCCodec::aapsApplicationByteString;
   using PCCCodec::atlasBlockToPatchByteString;
   using PCCCodec::atlasPatchApplicationByteString;
   using PCCCodec::atlasPatchCommonByteString;
@@ -285,6 +288,11 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   codec.aspsApplicationByteString( highLevelData, asps, afps );
   codec.afpsCommonByteString( highLevelData, context, ath.getAtlasFrameParameterSetId(), frameIndex );
   codec.afpsApplicationByteString( highLevelData, asps, afps );
+  if ( !hls.getAtlasAdaptationParameterSetList().empty() ) {
+    auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
+    codec.aapsCommonByteString( highLevelData, aaps );
+    codec.aapsApplicationByteString( highLevelData, aaps );
+  }
   const auto highLevelDigest = context.computeMD5( highLevelData.data(), highLevelData.size() );
 
   if ( atgl.getSEI().seiIsPresent( NAL_PREFIX_ESEI, VPCC_REGISTERED ) ) {
@@ -311,6 +319,8 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   std::vector<std::vector<PatchParams>> tilePatchParams( 1 );
   atlasPatchParams.reserve( patchCount );
   tilePatchParams[0].reserve( patchCount );
+  const bool gsExtensionPresent = !hls.getAtlasAdaptationParameterSetList().empty() &&
+      hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() ).getVpccGsExtensionFlag();
   for ( size_t patchIndex = 0; patchIndex < patchCount; ++patchIndex ) {
     auto &rawPatch = atdu.getPatchInformationData( patchIndex ).getRawPatchDataUnit();
     PatchParams patch;
@@ -324,6 +334,8 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
     patch.patch3dOffsetV_        = rawPatch.get3dOffsetV() << rawShiftBits;
     patch.patch3dOffsetD_        = rawPatch.get3dOffsetD() << rawShiftBits;
     patch.patchRawPoints_        = rawPatch.getRawPointsMinus1() + 1;
+    patch.patchQtOffset_         = rawPatch.getShBitdepthDelta();
+    patch.aapsVpccGsExtensionPresentFlag_ = gsExtensionPresent;
     atlasPatchParams.push_back( patch );
     tilePatchParams[0].push_back( patch );
   }
@@ -366,9 +378,10 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
       "AtlasID = %zu, ASPSFrameSize = %zu, VPSMapCount = %zu, AttributeCount = %zu, AttributeDimension = %zu, "
       "NumTilesAtlasFrame = %zu, AtlasTotalNumProjPatches = 0, AtlasTotalNumRawPatches = %zu, "
       "AtlasTotalNumEomPatches = 0, Atlas MD5 = ",
-      frameIndex, atgl.getAtlasFrmOrderCntVal(), frameWidth, frameHeight, vps.getAtlasId( 0 ), frameWidth * frameHeight,
-      vps.getMapCountMinus1( 0 ) + 1, attributeCount, attributeDimension, afti.getNumTilesInAtlasFrameMinus1() + 1,
-      patchCount );
+      size_t( frameIndex ), size_t( atgl.getAtlasFrmOrderCntVal() ), size_t( frameWidth ), size_t( frameHeight ),
+      size_t( vps.getAtlasId( 0 ) ), size_t( frameWidth ) * size_t( frameHeight ),
+      size_t( vps.getMapCountMinus1( 0 ) ) + 1, size_t( attributeCount ), size_t( attributeDimension ),
+      size_t( afti.getNumTilesInAtlasFrameMinus1() ) + 1, size_t( patchCount ) );
   for ( auto value : atlasDigest ) { logger.traceAtlas( "%02x", value ); }
   logger.traceAtlas( ", Atlas B2P MD5 = " );
   for ( auto value : atlasB2PDigest ) { logger.traceAtlas( "%02x", value ); }
@@ -377,7 +390,8 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   logger.traceTiles(
       "AtlasFrameIndex = %zu\nTileID = %zu, AtlasFrameOrderCntVal = %zu, TileType = %d, TileOffsetX = 0, "
       "TileOffsetY = 0, TileWidth = %zu, TileHeight = %zu, Tile MD5 = ",
-      frameIndex, ath.getId(), atgl.getAtlasFrmOrderCntVal(), ath.getType(), tileWidth, tileHeight );
+      size_t( frameIndex ), size_t( ath.getId() ), size_t( atgl.getAtlasFrmOrderCntVal() ), int( ath.getType() ),
+      size_t( tileWidth ), size_t( tileHeight ) );
   for ( auto value : tileDigest ) { logger.traceTiles( "%02x", value ); }
   logger.traceTiles( ", Tile B2P MD5 = " );
   for ( auto value : tileB2PDigest ) { logger.traceTiles( "%02x", value ); }
@@ -419,7 +433,7 @@ uint16_t reconstructedMapValue( PCCGSVideoFrames     &videoFrames,
         0, position.x, position.y );
 }
 
-void generateConformancePointCloud( const PCCPointSet3                       &source,
+bool generateConformancePointCloud( const PCCPointSet3                       &source,
                                  const std::vector<GSEncoderPatchInformation> &patches,
                                  PCCHighLevelSyntax                         &hls,
                                  PCCGSVideoFrames                           &videoFrames,
@@ -482,6 +496,43 @@ void generateConformancePointCloud( const PCCPointSet3                       &so
   logger.traceRecFrame( "AtlasFrameIndex = %zu\n MD5 checksum = ", frameIndex );
   for ( auto value : checksum ) { logger.traceRecFrame( "%02x", value ); }
   logger.traceRecFrame( "\n" );
+  auto &afps = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
+  auto &asps = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
+  const auto adaptationParams = PCCAdaptation::deriveParameters( aaps, asps, attributeInfo );
+  reconstructed.removeColors();
+  if ( !reconstructed.hasOpacities() ) { reconstructed.addOpacities(); }
+  if ( !reconstructed.hasSphericalHarmonics() ) { reconstructed.addSphericalHarmonics(); }
+  if ( !reconstructed.hasScales() ) { reconstructed.addScales(); }
+  if ( !reconstructed.hasRotations() ) { reconstructed.addRotations(); }
+  if ( adaptationParams.enableAdaptiveShQuantization_ ) {
+    reconstructed.addQuantizationGroupIds();
+    auto &deltas = reconstructed.getQuantizationGroupBitDepthDeltas();
+    deltas.clear();
+    for ( const auto &patchInfo : patches ) {
+      const int delta = patchInfo.patch.shBitdepthDelta_;
+      auto group = std::find( deltas.begin(), deltas.end(), delta );
+      if ( group == deltas.end() ) {
+        deltas.push_back( delta );
+        group = deltas.end() - 1;
+      }
+      const uint16_t groupId = static_cast<uint16_t>( std::distance( deltas.begin(), group ) );
+      for ( auto pointIndex : patchInfo.pointsIndicesInPatch ) {
+        reconstructed.getQuantizationGroupIds()[pointIndex] = groupId;
+      }
+    }
+  }
+  PCCPointSetGS adaptedPointCloud;
+  PCCAdaptation adaptation;
+  if ( reconstructed.getPointCount() > 0 && !adaptation.inverseAdapt( reconstructed, adaptedPointCloud, adaptationParams ) ) {
+    std::cerr << "Inverse adaptation failed for conformance frame " << frameIndex << std::endl;
+    return false;
+  }
+  const auto adaptedChecksum = adaptedPointCloud.computeChecksum( true );
+  logger.traceAdaptFrame( "AtlasFrameIndex = %zu\n MD5 checksum = ", frameIndex );
+  for ( auto value : adaptedChecksum ) { logger.traceAdaptFrame( "%02x", value ); }
+  logger.traceAdaptFrame( "\n" );
+  return true;
 }
 #endif
 }  // namespace
@@ -491,11 +542,11 @@ void PCCGSConformance::traceConformance( PCCHighLevelSyntax &hls, PCCLogger &log
   generateConformance( hls, logger );
 }
 
-void PCCGSConformance::traceConformancePointCloud( const PCCPointSet3 &source,
+bool PCCGSConformance::traceConformancePointCloud( const PCCPointSet3 &source,
                                                   const std::vector<GSEncoderPatchInformation> &patches,
                                                   PCCHighLevelSyntax &hls,
                                                   PCCGSVideoFrames &videoFrames,
                                                   PCCLogger &logger ) {
-  generateConformancePointCloud( source, patches, hls, videoFrames, logger );
+  return generateConformancePointCloud( source, patches, hls, videoFrames, logger );
 }
 #endif

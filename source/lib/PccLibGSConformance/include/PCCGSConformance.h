@@ -23,7 +23,7 @@ class PCCGSConformance {
                                     int &tierFlag );
 #ifdef CONFORMANCE_TRACE
   static void traceConformance( PCCHighLevelSyntax &hls, PCCLogger &logger );
-  static void traceConformancePointCloud( const PCCPointSet3 &source,
+  static bool traceConformancePointCloud( const PCCPointSet3 &source,
                                          const std::vector<GSEncoderPatchInformation> &patches,
                                          PCCHighLevelSyntax &hls,
                                          PCCGSVideoFrames &videoFrames,

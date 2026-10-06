@@ -12,5 +12,5 @@ target_include_directories(${MYNAME} PUBLIC include
 target_include_directories(${MYNAME} PRIVATE
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSEncoder/include
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include)
-target_link_libraries(${MYNAME} PccLibConformance PccLibCommon PccLibBitstreamCommon)
+target_link_libraries(${MYNAME} PccLibConformance PccLibCommon PccLibBitstreamCommon PccLibAdaptation)
 set_target_properties(${MYNAME} PROPERTIES LINKER_LANGUAGE CXX)

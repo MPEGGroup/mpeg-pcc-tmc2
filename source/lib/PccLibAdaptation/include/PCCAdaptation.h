@@ -44,6 +44,10 @@
 
 namespace pcc {
 
+class AtlasAdaptationParameterSetRbsp;
+class AtlasSequenceParameterSetRbsp;
+class AttributeInformation;
+
 // ==================== Spherical Harmonics Constants ====================
 /// Max number of SH coefficient sets (bands); SH degree 3.
 /// Alias of GSSphericalHarmonics::MAX_SH_COEFFS (the common-layer source of truth).
@@ -52,7 +56,6 @@ static constexpr int kMaxShCoefficientCount = static_cast<int>( GSSphericalHarmo
 /// Equal to GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS (bitstream-common), kept local
 /// to avoid coupling the adaptation layer to the bitstream-common library.
 static constexpr int kMaxShComponentCount = kMaxShCoefficientCount * 3;
-
 /**
  * @struct PCCAdaptationParameters
  * @brief Parameters for GS point cloud adaptation (quantization/dequantization).
@@ -383,6 +386,9 @@ class PCCAdaptation {
  public:
   PCCAdaptation();
   ~PCCAdaptation();
+  static PCCAdaptationParameters deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
+                                                    AtlasSequenceParameterSetRbsp &asps,
+                                                    AttributeInformation &attributeInfo );
 
   /**
    * @brief Main adaptation function - converts float point cloud to quantized int point cloud.

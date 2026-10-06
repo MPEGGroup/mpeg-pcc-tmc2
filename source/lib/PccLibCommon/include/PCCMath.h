@@ -523,7 +523,7 @@ struct DistColor {
   double        dist;
   PCCColor16bit color;
   PCCPoint3D    point;
-  size_t        index;
+  uint64_t      index;
   size_t        indexPartial;
 };
 

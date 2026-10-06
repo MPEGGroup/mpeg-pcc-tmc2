@@ -34,6 +34,7 @@
 #define PCC_BITSTREAM_ATLASADAPTATIONPARAMETERSETRBSP_H
 
 #include "PCCBitstreamCommon.h"
+#include "PCCVpccExtension.h"
 
 namespace pcc {
 

@@ -342,7 +342,9 @@ int main( int argc, char *argv[] ) {
     }
 
     // Encode adapted (quantized int) point cloud
-    encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
+    const int result =
+        encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
+    if ( result != 0 ) { return result; }
 
     // write encoded bitstream to file
     saveSampleStreamV3CUnit( applicationParams.compressedStreamPath_, ssvu, logger );

@@ -45,6 +45,7 @@
 #endif
 
 #include "PCCCodec.h"
+#include <cstring>
 
 using namespace pcc;
 
@@ -2484,11 +2485,15 @@ void PCCCodec::getHashPatchParams( PCCContext                            &contex
   }
 
   size_t rawPatchCount = tile.getRawPointsPatches().size();
+  const bool gsExtensionPresent = !context.getAtlasAdaptationParameterSetList().empty() &&
+      context.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() ).getVpccGsExtensionFlag();
   for ( size_t patchIdx = 0; patchIdx < rawPatchCount; patchIdx++ ) {
     PatchParams pps;
     auto       &rawPointsPatch = tile.getRawPointsPatch( patchIdx );
     pps.patchType_             = RAW;
     pps.patchRawPoints_        = rawPointsPatch.getNumberOfRawPoints();
+    pps.patchQtOffset_         = rawPointsPatch.shBitdepthDelta_;
+    pps.aapsVpccGsExtensionPresentFlag_ = gsExtensionPresent;
     pps.patch2dPosX_           = rawPointsPatch.u0_;
     pps.patch2dPosY_           = rawPointsPatch.v0_;
     pps.patch2dSizeX_          = rawPointsPatch.sizeU0_;
@@ -2843,6 +2848,183 @@ void PCCCodec::afpsApplicationByteString( std::vector<uint8_t>          &stringB
                                           AtlasSequenceParameterSetRbsp &asps,
                                           AtlasFrameParameterSetRbsp    &afps ) {}
 
+void PCCCodec::aapsCommonByteString( std::vector<uint8_t> &stringByte, AtlasAdaptationParameterSetRbsp &aaps ) {}
+
+void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, AtlasAdaptationParameterSetRbsp &aaps ) {
+  if ( !aaps.getVpccGsExtensionFlag() ) { return; }
+  auto &ext     = aaps.getAapsVpccGsExtension();
+  auto &dequant = ext.getGsDequantization();
+  auto appendInteger = [&]( uint32_t value, size_t byteCount ) {
+    for ( size_t byteIndex = 0; byteIndex < byteCount; ++byteIndex ) {
+      stringByte.push_back( ( value >> ( 8 * byteIndex ) ) & 0xFF );
+    }
+  };
+  auto appendFloat = [&]( float value ) {
+    uint32_t bits;
+    static_assert( sizeof( bits ) == sizeof( value ) );
+    std::memcpy( &bits, &value, sizeof( bits ) );
+    appendInteger( bits, 4 );
+  };
+  size_t numShComps = 0;
+  for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) {
+    numShComps += dequant.getShNumChan( level );
+  }
+  const size_t numShCoeffs = numShComps / 3;
+  appendInteger( numShComps, 1 );
+  appendInteger( numShCoeffs, 1 );
+
+  if ( ext.getDequantizationPresentFlag() ) {
+    for ( size_t axis = 0; axis < 3; ++axis ) {
+      appendFloat( dequant.getMaxPosition( axis ) );
+      appendFloat( dequant.getMinPosition( axis ) );
+    }
+    const size_t rotationDim = dequant.getRotQuaternionRepresentationTypeFlag() ? 4 : 3;
+    for ( size_t axis = 0; axis < rotationDim; ++axis ) {
+      const size_t syntaxAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
+      appendFloat( dequant.getRotationPresentFlag() ? dequant.getMaxRotation( syntaxAxis ) : 0.0f );
+      appendFloat( dequant.getRotationPresentFlag() ? dequant.getMinRotation( syntaxAxis ) : 0.0f );
+    }
+    for ( size_t axis = 0; axis < 3; ++axis ) {
+      const size_t syntaxAxis = dequant.getScaleSameMinMaxFlag() ? 0 : axis;
+      appendFloat( dequant.getScalePresentFlag() ? dequant.getMaxScale( syntaxAxis ) : 0.0f );
+      appendFloat( dequant.getScalePresentFlag() ? dequant.getMinScale( syntaxAxis ) : 0.0f );
+      if ( dequant.getScalePresentFlag() && dequant.getScaleMultipleRegionsEnableFlag() ) {
+        const size_t countAxis = dequant.getScaleSameNumQuantRegionMinus1_() ? 0 : axis;
+        const size_t regionCount = dequant.getScaleNumQuantRegionsMinus1( countAxis );
+        const size_t pointAxis = dequant.getScaleSameNumQuantRegionMinus1_() &&
+                                         dequant.getScaleSameQuantRegionTransitionPoint_() ? 0 : axis;
+        const size_t stepAxis = dequant.getScaleSameNumQuantRegionMinus1_() &&
+                                        dequant.getScaleSameRegionStepSize_() ? 0 : axis;
+        for ( size_t region = 0; region < regionCount; ++region ) {
+          appendInteger( dequant.getScaleQuantRegionTransitionPoint( pointAxis, region ), 2 );
+          appendFloat( dequant.getScaleRegionStepSize( stepAxis, region ) );
+        }
+      }
+    }
+    appendFloat( dequant.getOpacityPresentFlag() ? dequant.getMaxOpacity() : 0.0f );
+    appendFloat( dequant.getOpacityPresentFlag() ? dequant.getMinOpacity() : 0.0f );
+    if ( dequant.getOpacityPresentFlag() && dequant.getOpacityMultipleRegionsEnableFlag() ) {
+      for ( size_t region = 0; region < dequant.getOpacityNumQuantRegionsMinus1(); ++region ) {
+        appendInteger( dequant.getOpacityQuantRegionTransitionPoint( region ), 2 );
+        appendFloat( dequant.getOpacityRegionStepSize( region ) );
+      }
+    }
+    for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) {
+      for ( size_t channel = 0; channel < dequant.getShNumChan( level ); ++channel ) {
+        const size_t rangeLevel   = dequant.getShSameMinMaxFlag() ? 0 : level;
+        const size_t rangeChannel = dequant.getShSameMinMaxFlag() ? 0 : channel;
+        appendFloat( dequant.getShPresentFlag() ? dequant.getMaxSh( rangeLevel, rangeChannel ) : 0.0f );
+        appendFloat( dequant.getShPresentFlag() ? dequant.getMinSh( rangeLevel, rangeChannel ) : 0.0f );
+        if ( dequant.getShPresentFlag() && dequant.getShMultipleRegionsEnableFlag() ) {
+          const bool sharedCount = dequant.getShSameNumRegionMius1Flag();
+          const size_t regionCount = dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level,
+                                                                      sharedCount ? 0 : channel );
+          const bool sharedPoint = sharedCount && dequant.getShSameQuantRegionTransitionPointFlag();
+          const bool sharedStep  = sharedCount && dequant.getShSameRegionStepSizeFlag();
+          for ( size_t region = 0; region < regionCount; ++region ) {
+            appendInteger( dequant.getQuantRegionTransitionPoint( sharedPoint ? 0 : level,
+                                                                  sharedPoint ? 0 : channel, region ), 2 );
+            appendFloat( dequant.getRegionStepSize( sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
+          }
+        }
+      }
+    }
+  }
+  appendInteger( ext.getShPropertyPresentFlag(), 1 );
+  if ( ext.getShPropertyPresentFlag() ) {
+    auto &property = ext.getGsShProperty();
+    appendInteger( property.getShExplicitMappingFlag(), 1 );
+    if ( property.getShExplicitMappingFlag() ) {
+      const size_t numComponents = property.getTotalCodedComponentsMinus1() + 1;
+      appendInteger( numComponents, 1 );
+      for ( size_t component = 0; component < numComponents; ++component ) {
+        appendInteger( property.getShMappingTable( component ), 1 );
+      }
+    }
+  }
+  if ( ext.getPredEnableFlag() ) {
+    auto &prediction = ext.getGsPrediction();
+    for ( size_t component = 0; component < numShComps; ++component ) {
+      if ( prediction.getUsePredictionFlag( component ) ) {
+        for ( size_t source = 0; source <= prediction.getNumPredSrcMinus1( component ); ++source ) {
+          appendFloat( prediction.getPredCoeff( component, source ) );
+          appendInteger( prediction.getPredSrcIdx( component, source ), 1 );
+        }
+      }
+    }
+  }
+  if ( ext.getTransform2DPresentFlag() ) {
+    const float transform3x3[8][3][3] = {
+        { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },
+        { { 0.29900f, 0.58700f, 0.11400f }, { -0.16900f, -0.33100f, 0.50000f },
+          { 0.50000f, -0.41900f, -0.08100f } },
+        { { 0.33333f, 0.33333f, 0.33333f }, { 0.40825f, 0.00000f, -0.40825f },
+          { 0.23570f, -0.47140f, 0.23570f } },
+        { { 0.2126f, 0.7152f, 0.0722f }, { -0.114572f, -0.385428f, 0.5000f },
+          { 0.5000f, -0.454153f, -0.045847f } },
+        { { 0.25f, 0.5f, 0.25f }, { 0.5f, 0.0f, -0.5f }, { -0.25f, 0.5f, -0.25f } },
+        { { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f } },
+        { { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f } },
+        { { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f }, { -1.0f, -1.0f, -1.0f } } };
+    const float transform2x2[3][2][2] = {
+        { { 1.0f, 0.0f }, { 0.0f, 1.0f } }, { { 1.0f, 0.0f }, { 0.0f, 1.0f } },
+        { { 0.5f, 0.5f }, { 0.5f, -0.5f } } };
+    auto &transform = ext.getGs2DTransform();
+    std::vector<bool> columnTransform( numShCoeffs, true );
+    for ( size_t group = 0; group < transform.getTrRowNumGroups(); ++group ) {
+      if ( transform.getKltFlag( group ) ) {
+        for ( size_t entry = 0; entry <= transform.getRowTrSizeMinus1( group ); ++entry ) {
+          columnTransform[transform.getTrRowGroupIdx( group, entry )] = false;
+        }
+      }
+    }
+    for ( size_t coefficient = 0; coefficient < numShCoeffs; ++coefficient ) {
+      if ( columnTransform[coefficient] ) {
+        const size_t type = transform.getTrColType( coefficient );
+        for ( size_t row = 0; row < 3; ++row ) {
+          for ( size_t column = 0; column < 3; ++column ) { appendFloat( transform3x3[type][row][column] ); }
+        }
+      }
+    }
+    for ( size_t group = 0; group < transform.getTrRowNumGroups(); ++group ) {
+      const size_t groupSize = transform.getRowTrSizeMinus1( group ) + size_t{ 1 };
+      for ( size_t entry = 0; entry < groupSize; ++entry ) {
+        appendInteger( transform.getTrRowGroupIdx( group, entry ), 1 );
+      }
+      if ( transform.getKltFlag( group ) ) {
+        const size_t rowSize = 3 * groupSize;
+        const bool dcGroup = groupSize == 1 && transform.getTrRowGroupIdx( group, 0 ) == 0;
+        for ( size_t row = 0; row < rowSize; ++row ) {
+          for ( size_t column = 0; column < rowSize; ++column ) {
+            appendFloat( transform.getKltCoeff( group, row, column ) );
+          }
+          appendFloat( dcGroup ? 1.0f : transform.getKltStdDev( group, row ) );
+          appendFloat( transform.getKltMean( group, row ) );
+        }
+      } else {
+        const size_t type = transform.getTrRowType( group );
+        for ( size_t row = 0; row < groupSize; ++row ) {
+          for ( size_t column = 0; column < groupSize; ++column ) {
+            float value = row == column ? 1.0f : 0.0f;
+            if ( groupSize == 3 ) { value = transform3x3[type][row][column]; }
+            if ( groupSize == 2 ) { value = transform2x2[type][row][column]; }
+            appendFloat( value );
+          }
+        }
+      }
+    }
+  }
+  if ( ext.getScaleTransformPresentFlag() ) {
+    auto &transform = ext.getGsScaleTransform();
+    for ( size_t axis = 0; axis < 3; ++axis ) {
+      appendFloat( transform.getScaleScaling( transform.getSameScalingFlag() ? 0 : axis ) );
+      appendFloat( transform.getScalePower( transform.getSamePowerTransformFlag() ? 0 : axis ) );
+    }
+  }
+  appendInteger( ext.getRawPatchDataArrangementMethod(), 1 );
+  appendInteger( ext.getLinearOpacityFlag(), 1 );
+}
+
 void PCCCodec::atlasPatchCommonByteString( std::vector<uint8_t>     &stringByte,
                                            size_t                    p,
                                            std::vector<PatchParams> &atlasPatchParams ) {
@@ -2904,6 +3086,10 @@ void PCCCodec::atlasPatchApplicationByteString( std::vector<uint8_t>     &string
     stringByte.push_back( val );
     val = ( atlasPatchParams[p].patchRawPoints_ >> 8 ) & 0xFF;
     stringByte.push_back( val );
+    if ( atlasPatchParams[p].aapsVpccGsExtensionPresentFlag_ ) {
+      val = atlasPatchParams[p].patchQtOffset_ & 0xFF;
+      stringByte.push_back( val );
+    }
   } else if ( atlasPatchParams[p].patchType_ == PROJECTED ) {
     size_t bSize = atlasPatchParams[p].patchPackingBlockSize_;
     for ( int m = 0; m < atlasPatchParams[p].aspsMapCountMinus1_ + 1; m++ ) {
@@ -3002,6 +3188,10 @@ void PCCCodec::tilePatchApplicationByteString( std::vector<uint8_t>             
     stringByte.push_back( val );
     val = ( tilePatchParams[tileId][p].patchRawPoints_ >> 8 ) & 0xFF;
     stringByte.push_back( val );
+    if ( tilePatchParams[tileId][p].aapsVpccGsExtensionPresentFlag_ ) {
+      val = tilePatchParams[tileId][p].patchQtOffset_ & 0xFF;
+      stringByte.push_back( val );
+    }
   } else if ( tilePatchParams[tileId][p].patchType_ == PROJECTED ) {
     size_t bSize    = tilePatchParams[tileId][p].patchPackingBlockSize_;
     size_t blockCnt = ( ( tilePatchParams[tileId][p].patch2dSizeX_ + bSize - 1 ) / bSize ) *

@@ -128,6 +128,8 @@ struct PatchParams {
       patchLoDScaleX_( 1 ),
       patchLoDScaleY_( 1 ),
       patchRawPoints_( 0 ),
+      patchQtOffset_( 0 ),
+      aapsVpccGsExtensionPresentFlag_( false ),
       epduAssociatedPatchCount_( 0 ) {
     aspsMapCountMinus1_    = mapCntMinus1;
     patchPackingBlockSize_ = 64;
@@ -155,6 +157,8 @@ struct PatchParams {
   int64_t             patchLoDScaleX_;
   int64_t             patchLoDScaleY_;
   int64_t             patchRawPoints_;
+  int64_t             patchQtOffset_;
+  bool                aapsVpccGsExtensionPresentFlag_;
   int64_t             epduAssociatedPatchCount_;
   std::vector<size_t> epduAssociatedPoints_;
   size_t              aspsMapCountMinus1_;
@@ -330,6 +334,8 @@ class PCCCodec {
   void afpsApplicationByteString( std::vector<uint8_t>          &stringByte,
                                   AtlasSequenceParameterSetRbsp &asps,
                                   AtlasFrameParameterSetRbsp    &afps );
+  void aapsCommonByteString( std::vector<uint8_t> &stringByte, AtlasAdaptationParameterSetRbsp &aaps );
+  void aapsApplicationByteString( std::vector<uint8_t> &stringByte, AtlasAdaptationParameterSetRbsp &aaps );
 
   void atlasPatchCommonByteString( std::vector<uint8_t>     &stringByte,
                                    size_t                    patchIndex,

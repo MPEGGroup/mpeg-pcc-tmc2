@@ -8384,6 +8384,12 @@ void PCCEncoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
   is not according to the FDIS spec. TRACE_HLS( " HLSMD5 = " ); for ( auto& md5 : encMD5 ) TRACE_HLS( "%02x", md5 );
   TRACE_HLS( "\n" );*/
   afpsApplicationByteString( highLevelAtlasData, asps, afps );
+  if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
+    auto &tileHeader = context.getAtlasTileLayer( afc.getTile( 0 ).getAtlIndex() ).getHeader();
+    auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
+    aapsCommonByteString( highLevelAtlasData, aaps );
+    aapsApplicationByteString( highLevelAtlasData, aaps );
+  }
   encMD5 = context.computeMD5( highLevelAtlasData.data(), highLevelAtlasData.size() );
   TRACE_HLS( "HLSMD5 = " );
   for ( auto &md5 : encMD5 ) TRACE_HLS( "%02x", md5 );
@@ -8652,7 +8658,7 @@ void PCCEncoder::createHashSEI( PCCContext &context, size_t frameIndex, AtlasTil
 
   // parameter sets
   if ( sei.getDecodedHighLevelHashPresentFlag() && !seiHashCancelFlag ) {
-    auto                &tileHeader = context.getAtlasTileLayerList()[0].getHeader();
+    auto                &tileHeader = atgl.getHeader();
     size_t               afpsIndex  = tileHeader.getAtlasFrameParameterSetId();
     size_t               aspsIndex  = context.getAtlasFrameParameterSet( afpsIndex ).getAtlasSequenceParameterSetId();
     auto                &asps       = context.getAtlasSequenceParameterSet( aspsIndex );
@@ -8662,6 +8668,11 @@ void PCCEncoder::createHashSEI( PCCContext &context, size_t frameIndex, AtlasTil
     aspsApplicationByteString( highLevelAtlasData, asps, afps );
     afpsCommonByteString( highLevelAtlasData, context, afpsIndex, frameIndex );
     afpsApplicationByteString( highLevelAtlasData, asps, afps );
+    if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
+      auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
+      aapsCommonByteString( highLevelAtlasData, aaps );
+      aapsApplicationByteString( highLevelAtlasData, aaps );
+    }
     if ( sei.getHashType() == 0 ) {
       std::vector<uint8_t> encMD5( 16 );
       encMD5 = context.computeMD5( highLevelAtlasData.data(), highLevelAtlasData.size() );
