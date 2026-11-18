@@ -661,7 +661,8 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
   ext.setRawPatchDataArrangementMethod( adaptationParams.rawPatchDataArrangementMethod_ );
   ext.setLinearOpacityFlag( adaptationParams.encodeLinearOpacity_ );
 
-  ext.setPredEnableFlag( adaptationParams.shPredictionEnabled_ );
+  // The prediction syntax carries one entry per SH component, so it is only signalled when there are entries.
+  ext.setPredEnableFlag( adaptationParams.shPredictionEnabled_ && !adaptationParams.shPredictionEntries_.empty() );
   if ( adaptationParams.shPredictionEnabled_ && !adaptationParams.shPredictionEntries_.empty() ) {
     auto &pred = ext.getGsPrediction();
     pred.setShNumComponents( adaptationParams.shPredictionEntries_.size() );
@@ -753,6 +754,11 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
   auto RawShift = std::pow( 2, RawShiftBits );
 
   for ( auto &patchInfo : patches ) {
+    const size_t rawShiftMask = ( size_t( 1 ) << RawShiftBits ) - 1;
+    if ( ( patchInfo.patch.u1_ | patchInfo.patch.v1_ | patchInfo.patch.d1_ ) & rawShiftMask ) {
+      std::cerr << "Error: raw patch 3D offset is not a multiple of 2^" << RawShiftBits << std::endl;
+      std::exit( -1 );
+    }
     auto &pid = atdu.addPatchInformationData( 1 );
     pid.setTileOrder( tileId );
     pid.setPatchIndex( atdu.getPatchInformationData().size() - 1 );

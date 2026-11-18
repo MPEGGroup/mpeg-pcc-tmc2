@@ -136,8 +136,8 @@ void PCCGSPatchGenerator::generate3DPatches( const PCCPointSet3            &sour
     std::cout << "Raw patch count after split for adaptive quantization: " << patches_.size() << std::endl;
   }
 
-  // merge patch
-  if ( params.raw3dOffsetAxisBitCountMinus1_ > 0 ) {
+  // merge patch: the merged origins are only representable with the explicit raw 3D offset bit count
+  if ( params.raw3dOffsetBitCountExplicitModeFlag_ && params.raw3dOffsetAxisBitCountMinus1_ > 0 ) {
     std::cout << "Raw patch count before merging: " << patches_.size() << std::endl;
     uint32_t RawShift        = ( params.geometryBitDepth3D_ + 1 - 1 ) - ( params.raw3dOffsetAxisBitCountMinus1_ );
     uint32_t coordResolution = 1 << RawShift;
