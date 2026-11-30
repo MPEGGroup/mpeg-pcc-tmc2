@@ -34,6 +34,7 @@
 #include "PCCBitstream.h"
 #include "PCCPackedVideoExtension.h"
 #include "PCCVpccExtension.h"
+#include "PCCAtlasAdaptationParameterSetRbsp.h"
 #include <map>
 #include <iostream>
 #include <string>
@@ -140,6 +141,118 @@ static bool testAaps() {
                 "AAPS component count or mapping mismatch" );
 }
 
+static bool testGsExtension() {
+  const std::string fields =
+      "1"
+      "0000000"
+      "1"
+      "0"
+      "00000000";
+  const std::string   sentinel = "10110";
+  AapsVpccGsExtension source;
+  for ( uint32_t offset : { 0u, 6u } ) {
+    PCCBitstream written;
+    written.write( 0, offset );
+    PCCBitstreamWriter::aapsVpccGsExtension( written, source );
+    appendBits( written, sentinel );
+    written.beginning();
+    written.read( offset );
+    for ( char bit : fields + sentinel ) {
+      if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ), "GS extension writer bit mismatch" ) )
+        return false;
+    }
+
+    PCCBitstream input;
+    input.write( 0, offset );
+    appendBits( input, fields + sentinel );
+    input.beginning();
+    input.read( offset );
+    AapsVpccGsExtension decoded;
+    PCCBitstreamReader::aapsVpccGsExtension( input, decoded );
+    if ( !check( decoded.getReservedZero8bits() == 0 && input.read( 5 ) == 22,
+                 "GS extension reader alignment mismatch" ) )
+      return false;
+  }
+
+  for ( const auto &reserved : { std::string( "1" ), std::string( "011"
+                                                                  "10101010"
+                                                                  "01010101" ) } ) {
+    PCCBitstream input;
+    appendBits( input,
+                "1"
+                "0000000"
+                "1"
+                "0"
+                "00000001" +
+                    reserved + sentinel );
+    input.beginning();
+    AapsVpccGsExtension decoded;
+    PCCBitstreamReader::aapsVpccGsExtension( input, decoded );
+    if ( !check( decoded.getReservedZero8bits() == 1 && input.read( 5 ) == 22,
+                 "GS extension reserved data or alignment mismatch" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testAapsRbsp() {
+  const std::string prefix =
+      "1"
+      "1"
+      "0"
+      "1"
+      "000000";
+  const std::string gs =
+      "1"
+      "0000000"
+      "1"
+      "0"
+      "00000000";
+  const std::string               expected = prefix + gs + "1000";
+  AtlasAdaptationParameterSetRbsp source;
+  source.setExtensionFlag( true );
+  source.setVpccGsExtensionFlag( true );
+  PCCBitstream       written;
+  PCCBitstreamWriter writer;
+  writer.atlasAdaptationParameterSetRbsp( source, written );
+  if ( !check( written.getPosition().bytes_ == 4 && written.getPosition().bits_ == 0, "AAPS RBSP length mismatch" ) )
+    return false;
+  written.beginning();
+  for ( char bit : expected ) {
+    if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ), "AAPS RBSP writer bit mismatch" ) )
+      return false;
+  }
+
+  PCCBitstream fixture;
+  appendBits( fixture,
+              "1"
+              "1"
+              "0"
+              "1"
+              "100010"
+              "1"
+              "0000000"
+              "1"
+              "0"
+              "00000001"
+              "011"
+              "10101010"
+              "01010101"
+              "01011"
+              "1" );
+  while ( !fixture.byteAligned() ) { fixture.write( 0, 1 ); }
+  const auto           size = fixture.getPosition().bytes_;
+  std::vector<uint8_t> bytes( fixture.buffer(), fixture.buffer() + size );
+  PCCBitstream         input;
+  input.initialize( bytes );
+  AtlasAdaptationParameterSetRbsp decoded;
+  PCCBitstreamReader              reader;
+  reader.atlasAdaptationParameterSetRbsp( decoded, input );
+  return check( decoded.getExtension6Bits() == 34 && decoded.getAapsVpccGsExtension().getReservedZero8bits() == 1 &&
+                    input.getPosition().bytes_ == size && input.getPosition().bits_ == 0,
+                "AAPS RBSP extension parsing mismatch" );
+}
+
 int main( int argc, char **argv ) {
   if ( argc == 2 ) {
     PCCBitstream                 bitstream;
@@ -151,6 +264,42 @@ int main( int argc, char **argv ) {
     } else if ( std::string( argv[1] ) == "zero-writer" ) {
       property.setShExplicitMappingFlag( true );
       PCCBitstreamWriter::gsShProperty( bitstream, property, 0 );
+    } else if ( std::string( argv[1] ) == "reserved-writer" ) {
+      AapsVpccGsExtension extension;
+      extension.setReservedZero8bits( 1 );
+      PCCBitstreamWriter::aapsVpccGsExtension( bitstream, extension );
+    } else if ( std::string( argv[1] ) == "reserved-truncated" ) {
+      appendBits( bitstream,
+                  "1"
+                  "0000000"
+                  "1"
+                  "0"
+                  "00000001"
+                  "011"
+                  "10101010" );
+      const auto           position = bitstream.getPosition();
+      const auto           size     = position.bytes_ + ( position.bits_ != 0 );
+      std::vector<uint8_t> bytes( bitstream.buffer(), bitstream.buffer() + size );
+      PCCBitstream         input;
+      input.initialize( bytes );
+      AapsVpccGsExtension extension;
+      PCCBitstreamReader::aapsVpccGsExtension( input, extension );
+    } else if ( std::string( argv[1] ) == "reserved-length-truncated" ||
+                std::string( argv[1] ) == "reserved-length-overflow" ) {
+      appendBits( bitstream,
+                  "000000"
+                  "1"
+                  "0000000"
+                  "1"
+                  "0"
+                  "00000001" );
+      if ( std::string( argv[1] ) == "reserved-length-overflow" ) { appendBits( bitstream, std::string( 32, '0' ) ); }
+      std::vector<uint8_t> bytes( bitstream.buffer(), bitstream.buffer() + bitstream.getPosition().bytes_ );
+      PCCBitstream         input;
+      input.initialize( bytes );
+      input.read( 6 );
+      AapsVpccGsExtension extension;
+      PCCBitstreamReader::aapsVpccGsExtension( input, extension );
     } else {
       return 2;
     }
@@ -201,5 +350,5 @@ int main( int argc, char **argv ) {
   for ( const auto &test : cases ) {
     if ( !testCase( test ) ) return 1;
   }
-  return testImplicitMapping() && testAaps() ? 0 : 1;
+  return testImplicitMapping() && testAaps() && testGsExtension() && testAapsRbsp() ? 0 : 1;
 }

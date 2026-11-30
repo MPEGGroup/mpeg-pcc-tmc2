@@ -62,13 +62,13 @@ class AtlasAdaptationParameterSetRbsp {
   bool    getExtensionFlag() { return extensionFlag_; }
   bool    getVpccExtensionFlag() { return vpccExtensionFlag_; }
   bool    getVpccGsExtensionFlag() { return vpccGsExtensionFlag_; }
-  bool    getExtension6Bits() { return extension6Bits_; }
+  uint8_t getExtension6Bits() { return extension6Bits_; }
 
   void                 setAtlasAdaptationParameterSetId( uint8_t value ) { atlasAdaptationParameterSetId_ = value; }
   void                 setExtensionFlag( bool value ) { extensionFlag_ = value; }
   void                 setVpccExtensionFlag( bool value ) { vpccExtensionFlag_ = value; }
   void                 setVpccGsExtensionFlag( bool value ) { vpccGsExtensionFlag_ = value; }
-  void                 setExtension6Bits( bool value ) { extension6Bits_ = value; }
+  void                 setExtension6Bits( uint8_t value ) { extension6Bits_ = value; }
   AapsVpccExtension   &getAapsVpccExtension() { return aapsVpccExtension_; }
   AapsVpccGsExtension &getAapsVpccGsExtension() { return aapsVpccGsExtension_; }
 

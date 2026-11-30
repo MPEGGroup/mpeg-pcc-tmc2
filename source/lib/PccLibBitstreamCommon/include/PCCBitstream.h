@@ -420,6 +420,7 @@ class PCCBitstream {
 
 #endif
 #if defined( BITSTREAM_TRACE ) || defined( CONFORMANCE_TRACE )
+  bool getTrace() const { return trace_; }
   void setTrace( bool trace ) { trace_ = trace; }
   void setLogger( PCCLogger &logger ) { logger_ = &logger; }
 #endif
@@ -456,7 +457,7 @@ class PCCBitstream {
   PCCBistreamPosition  position_;
 
 #if defined( CONFORMANCE_TRACE ) || defined( BITSTREAM_TRACE )
-  bool       trace_;
+  bool       trace_ = false;
   PCCLogger *logger_ = nullptr;
 #endif
 };

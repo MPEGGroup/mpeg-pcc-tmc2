@@ -7,9 +7,10 @@ target_include_directories(
 target_link_libraries(test_gs_sh_mapping PRIVATE PccLibBitstreamReader PccLibBitstreamWriter)
 
 add_test(NAME gs_sh_mapping COMMAND test_gs_sh_mapping)
-foreach(mode IN ITEMS zero-reader zero-writer)
+foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated reserved-length-truncated reserved-length-overflow)
   add_test(
     NAME gs_sh_mapping_${mode}
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:test_gs_sh_mapping> -DMODE=${mode}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid.cmake)
 endforeach()
+set_tests_properties(gs_sh_mapping PROPERTIES TIMEOUT 10)

@@ -1325,7 +1325,7 @@ void PCCBitstreamWriter::atlasAdaptationParameterSetRbsp( AtlasAdaptationParamet
   if ( aaps.getExtensionFlag() ) {
     WRITE_CODE( aaps.getVpccExtensionFlag(), 1 );    // u(1)
     WRITE_CODE( aaps.getVpccGsExtensionFlag(), 1 );  // u(1)
-    WRITE_CODE( aaps.getExtension6Bits(), 6 );       // u(7)
+    WRITE_CODE( aaps.getExtension6Bits(), 6 );       // u(6)
   }
   if ( aaps.getVpccExtensionFlag() ) { aapsVpccExtension( bitstream, aaps.getAapsVpccExtension() ); }
   if ( aaps.getVpccGsExtensionFlag() ) { aapsVpccGsExtension( bitstream, aaps.getAapsVpccGsExtension() ); }
@@ -2872,6 +2872,10 @@ void PCCBitstreamWriter::atlasCameraParameters( PCCBitstream &bitstream, AtlasCa
 // H.8.3.6.3.4	AAPS V-PCC GS extension syntax
 void PCCBitstreamWriter::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccGsExtension &ext ) {
   TRACE_BITSTREAM_IN( "%s", __func__ );
+  if ( ext.getReservedZero8bits() != 0 ) {
+    std::cerr << "Error: AAPS V-PCC GS reserved zero bits must be zero." << std::endl;
+    exit( EXIT_FAILURE );
+  }
   uint32_t numShCoeffs( 0 ), numShComps( 0 );
   if ( ext.getDequantizationPresentFlag() ) {
     auto &dequant   = ext.getGsDequantization();
@@ -2906,7 +2910,6 @@ void PCCBitstreamWriter::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
   if ( ext.getScaleTransformPresentFlag() ) { gsScaleTransform( bitstream, ext.getGsScaleTransform() ); }
   if ( ext.getGeometryPredictionPresentFlag() ) { gsGeometryPrediction( bitstream, ext.getGsGeometryPrediction() ); }
 
-  byteAlignment( bitstream );
   TRACE_BITSTREAM_OUT( "%s", __func__ );
 }
 

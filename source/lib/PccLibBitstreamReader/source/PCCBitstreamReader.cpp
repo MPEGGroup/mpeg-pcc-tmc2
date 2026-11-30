@@ -235,6 +235,7 @@ bool PCCBitstreamReader::moreRbspData( PCCBitstream &bitstream ) {
   auto position = bitstream.getPosition();
 
 #if defined( CONFORMANCE_TRACE ) || defined( BITSTREAM_TRACE )
+  const bool trace = bitstream.getTrace();
   bitstream.setTrace( false );
 #endif
 
@@ -246,7 +247,7 @@ bool PCCBitstreamReader::moreRbspData( PCCBitstream &bitstream ) {
       // We found a one bit beyond the first bit. Restore bitstream state and return true.
       bitstream.setPosition( position );
 #if defined( CONFORMANCE_TRACE ) || defined( BITSTREAM_TRACE )
-      bitstream.setTrace( true );
+      bitstream.setTrace( trace );
 #endif
       return true;
     }
@@ -255,7 +256,7 @@ bool PCCBitstreamReader::moreRbspData( PCCBitstream &bitstream ) {
   // We did not found a one bit beyond the first bit. Restore bitstream state and return false.
   bitstream.setPosition( position );
 #if defined( CONFORMANCE_TRACE ) || defined( BITSTREAM_TRACE )
-  bitstream.setTrace( true );
+  bitstream.setTrace( trace );
 #endif
   return false;
 }
@@ -1196,12 +1197,12 @@ void PCCBitstreamReader::atlasAdaptationParameterSetRbsp( AtlasAdaptationParamet
   if ( aaps.getExtensionFlag() ) {
     aaps.setVpccExtensionFlag( bitstream.read( 1 ) );    // u(1)
     aaps.setVpccGsExtensionFlag( bitstream.read( 1 ) );  // u(1)
-    aaps.setExtension6Bits( bitstream.read( 6 ) );       // u(7)
+    aaps.setExtension6Bits( bitstream.read( 6 ) );       // u(6)
   }
   if ( aaps.getVpccExtensionFlag() ) { aapsVpccExtension( bitstream, aaps.getAapsVpccExtension() ); }
   if ( aaps.getVpccGsExtensionFlag() ) { aapsVpccGsExtension( bitstream, aaps.getAapsVpccGsExtension() ); }
   if ( aaps.getExtension6Bits() ) {
-    while ( moreRbspData( bitstream ) ) { bitstream.read( 0, 1 ); }  // u(1)
+    while ( moreRbspData( bitstream ) ) { bitstream.read( 1 ); }  // u(1)
   }
   rbspTrailingBits( bitstream );
 }
@@ -2890,11 +2891,44 @@ void PCCBitstreamReader::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
   if ( ext.getGeometryPredictionPresentFlag() ) { gsGeometryPrediction( bitstream, ext.getGsGeometryPrediction() ); }
 
   if ( ext.getReservedZero8bits() != 0 ) {
-    while ( moreRbspData( bitstream ) ) {
-      bitstream.read( 1 );  // aaps_vpcc_gs_extension_data_bit
+    uint32_t leadingZeroBits = 0;
+    while ( true ) {
+      if ( !bitstream.moreData() ) {
+        std::cerr << "Error: truncated AAPS V-PCC GS reserved data length." << std::endl;
+        exit( EXIT_FAILURE );
+      }
+      if ( bitstream.read( 1 ) ) { break; }
+      if ( ++leadingZeroBits > 31 ) {
+        std::cerr << "Error: AAPS V-PCC GS reserved data length is too large." << std::endl;
+        exit( EXIT_FAILURE );
+      }
+    }
+    uint32_t length = 1;
+    for ( uint32_t i = 0; i < leadingZeroBits; ++i ) {
+      if ( !bitstream.moreData() ) {
+        std::cerr << "Error: truncated AAPS V-PCC GS reserved data length." << std::endl;
+        exit( EXIT_FAILURE );
+      }
+      length = ( length << 1 ) | bitstream.read( 1 );
+    }
+    --length;
+#ifdef BITSTREAM_TRACE
+    bitstream.traceBit( "aaps_vpcc_gs_reserved_data_bytes_length", length, "ue(v)" );
+#endif
+    const auto position = bitstream.getPosition();
+    if ( position.bytes_ > bitstream.capacity() ) {
+      std::cerr << "Error: truncated AAPS V-PCC GS reserved data." << std::endl;
+      exit( EXIT_FAILURE );
+    }
+    const auto remainingBytes = bitstream.capacity() - position.bytes_;
+    if ( length > remainingBytes || ( position.bits_ != 0 && length == remainingBytes ) ) {
+      std::cerr << "Error: truncated AAPS V-PCC GS reserved data." << std::endl;
+      exit( EXIT_FAILURE );
+    }
+    for ( uint32_t i = 0; i < length; ++i ) {
+      READ_CODE_DESC( value, 8, "aaps_vpcc_gs_reserved_data_byte" );
     }
   }
-  byteAlignment( bitstream );
   TRACE_BITSTREAM_OUT( "%s \n", __func__ );
 }
 

@@ -1,6 +1,17 @@
 execute_process(COMMAND "${PROGRAM}" "${MODE}"
                 RESULT_VARIABLE result ERROR_VARIABLE error)
+if(MODE STREQUAL "reserved-writer")
+  set(expected "AAPS V-PCC GS reserved zero bits must be zero")
+elseif(MODE STREQUAL "reserved-truncated")
+  set(expected "truncated AAPS V-PCC GS reserved data")
+elseif(MODE STREQUAL "reserved-length-truncated")
+  set(expected "truncated AAPS V-PCC GS reserved data length")
+elseif(MODE STREQUAL "reserved-length-overflow")
+  set(expected "AAPS V-PCC GS reserved data length is too large")
+else()
+  set(expected "explicit SH mapping requires at least one component")
+endif()
 if(NOT result STREQUAL "1" OR
-   NOT error MATCHES "explicit SH mapping requires at least one component")
+   NOT error MATCHES "${expected}")
   message(FATAL_ERROR "${MODE}: unexpected exit '${result}' or error '${error}'")
 endif()
