@@ -2173,6 +2173,27 @@ template void PCCDecoder::unpackRegion<uint16_t, 3>( const PCCVideoPacked &,
                                                      size_t,
                                                      size_t );
 
+void PCCDecoder::loadShDequantizationParameters( GsDequantization &dequant, PCCAdaptationParameters &params ) {
+  size_t component = 0;
+  for ( size_t i = 0; i < dequant.getShNumLvl(); ++i ) {
+    for ( size_t j = 0; j < dequant.getShNumChan( i ); ++j, ++component ) {
+      params.computedShMin_[component / 3][component % 3] = dequant.getMinSh( i, j );
+      params.computedShMax_[component / 3][component % 3] = dequant.getMaxSh( i, j );
+
+      uint32_t M = dequant.getNumQuantRegionsMinus1( i, j );
+      params.shNumRegionsMinus1_.push_back( M );
+      if ( M > 0 ) {
+        params.enableShNonUniformQuantization_ = true;
+        for ( uint32_t m = 0; m < M; ++m ) {
+          params.shTransitionPoints_.push_back( dequant.getQuantRegionTransitionPoint( i, j, m ) );
+          params.shStepSizes_.push_back( dequant.getRegionStepSize( i, j, m ) );
+        }
+      }
+      params.shStepSizes_.push_back( -1 );
+    }
+  }
+}
+
 int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstructs, int32_t atlasIndex ) {
   size_t frameCount = context.size();
   reconstructs.setFrameCount( frameCount );
@@ -2195,6 +2216,21 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
 
     // Sanity check if raw pacthes are enabled
     if ( asps.getRawPatchEnabledFlag() ) {
+      PCCAdaptationParameters adaptationParams;
+      auto                   &aaps                    = context.getAtlasAdaptationParameterSet( aapsId );
+      auto                   &ext                     = aaps.getAapsVpccGsExtension();
+      bool                    addAdaptationParameters = false;
+      auto                   &shCounts                = ext.getGsDequantization();
+      size_t                  numShComponents         = 0;
+      for ( size_t i = 0; i < shCounts.getShNumLvl(); ++i ) {
+        numShComponents += shCounts.getShNumChan( i );
+      }
+      if ( numShComponents > kMaxShComponentCount || numShComponents % 3 != 0 ) {
+        std::cerr << "Error: unsupported number of spherical harmonics components: " << numShComponents << std::endl;
+        return -1;
+      }
+      if ( numShComponents != 0 ) { adaptationParams.shCoefficientCount_ = numShComponents / 3; }
+
       auto &pointCloud = reconstructs[frameIdx];
       // geometry from video
       generateRawPointsGeometryfromVideoRecGS( context, frameIdx, pointCloud, selectedLodAtlasBboxFilter );
@@ -2202,6 +2238,7 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
       // TODO: do that based on attribute information
       pointCloud.addOpacities();
       pointCloud.addSphericalHarmonics();
+      if ( numShComponents != 0 ) { pointCloud.setSphericalHarmonicsCount( adaptationParams.shCoefficientCount_ ); }
       pointCloud.addScales();
       pointCloud.addRotations();
 
@@ -2217,10 +2254,6 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
         }
       }
 
-      PCCAdaptationParameters adaptationParams;
-      auto                   &aaps                    = context.getAtlasAdaptationParameterSet( aapsId );
-      auto                   &ext                     = aaps.getAapsVpccGsExtension();
-      bool                    addAdaptationParameters = false;
       if ( ext.getDequantizationPresentFlag() ) {
         addAdaptationParameters = true;
         auto &dequant           = ext.getGsDequantization();
@@ -2263,27 +2296,11 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
           }
 
           if ( adaptationParams.enableShQuantization_ ) {
-            adaptationParams.shCoefficientCount_ = dequant.getShNumLvl();
-            for ( size_t i = 0; i < adaptationParams.shCoefficientCount_; i++ ) {
-              for ( size_t j = 0; j < 3; j++ ) {
-                adaptationParams.computedShMin_[i][j] = dequant.getMinSh( i, j );
-                adaptationParams.computedShMax_[i][j] = dequant.getMaxSh( i, j );
-
-                uint32_t M = dequant.getNumQuantRegionsMinus1( i, j );
-                adaptationParams.shNumRegionsMinus1_.push_back( M );
-                if ( M > 0 ) {
-                  adaptationParams.enableShNonUniformQuantization_ = true;
-                  for ( uint32_t m = 0; m < M; m++ ) {
-                    adaptationParams.shTransitionPoints_.push_back( dequant.getQuantRegionTransitionPoint( i, j, m ) );
-                  }
-                  for ( uint32_t m = 0; m < M; m++ ) {
-                    adaptationParams.shStepSizes_.push_back( dequant.getRegionStepSize( i, j, m ) );
-                  }
-                  adaptationParams.shStepSizes_.push_back(
-                      -1 );  // last step size is not used, but we need to keep the vector size consistent
-                }
-              }
+            if ( numShComponents == 0 ) {
+              std::cerr << "Error: SH dequantization requires at least one component." << std::endl;
+              return -1;
             }
+            loadShDequantizationParameters( dequant, adaptationParams );
           }
 
           if ( adaptationParams.enableScaleQuantization_ ) {

@@ -14,3 +14,13 @@ foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid.cmake)
 endforeach()
 set_tests_properties(gs_sh_mapping PROPERTIES TIMEOUT 10)
+
+add_executable(test_gs_sh_point_set gs_sh_point_set.cpp)
+target_include_directories(
+  test_gs_sh_point_set PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibDecoder/include)
+target_link_libraries(test_gs_sh_point_set PRIVATE PccLibDecoder PccLibAdaptation PccLibCommon)
+add_test(NAME gs_sh_point_set COMMAND test_gs_sh_point_set)

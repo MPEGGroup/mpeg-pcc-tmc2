@@ -50,6 +50,7 @@ class PatchFrameGeometryParameterSet;
 class GeometryPatchParameterSet;
 class V3CParameterSet;
 class PLRData;
+class GsDequantization;
 
 template <typename T, size_t N>
 class PCCImage;
@@ -137,6 +138,7 @@ class PCCDecoder : public PCCCodec {
 
   int ReconstructIdc0Idc1Idc2Idc255( PCCContext &context, PCCGroupOfFrames &reconstructs, int32_t atlasIndex = 0 );
   int ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstructs, int32_t atlasIndex = 0 );
+  static void loadShDequantizationParameters( GsDequantization &dequant, PCCAdaptationParameters &params );
 
   PCCDecoderParameters                 params_;
   std::vector<std::string>             consitantFourCCCode_;

@@ -384,8 +384,14 @@ class PCCPointSet3 {
   }
 
   bool hasSphericalHarmonics() const { return withSphericalHarmonics_; }
+  size_t getSphericalHarmonicsCount() const { return shCoefficientCount_; }
+  void setSphericalHarmonicsCount( size_t count ) {
+    assert( count <= 16 );
+    shCoefficientCount_ = count;
+  }
   void addSphericalHarmonics() {
     withSphericalHarmonics_ = true;
+    if ( shCoefficientCount_ == 0 ) shCoefficientCount_ = 16;
     sphericalHarmonics_.resize( getPointCount() );
     for ( int i = 0; i < getPointCount(); i++ ) { sphericalHarmonics_[i].resize( 16 ); }
   }
@@ -1072,6 +1078,7 @@ class PCCPointSet3 {
   std::vector<std::vector<PCCAttribute16bit>> rotations_;
   std::vector<PCCAttribute16bit>              scales_;
   std::vector<std::vector<PCCAttribute16bit>> sphericalHarmonics_;
+  size_t shCoefficientCount_ = 16;
   std::vector<PCCAttribute16bit>              opacities_;
 
   bool withSphericalHarmonics_;

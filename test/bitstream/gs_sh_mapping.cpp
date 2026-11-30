@@ -114,6 +114,36 @@ static bool testImplicitMapping() {
   return check( !decoded.getShExplicitMappingFlag() && encoded.read( 5 ) == 22, "Implicit mapping reader mismatch" );
 }
 
+static bool testPrediction( uint32_t components, uint32_t sourceIndex, const std::string &indexBits ) {
+  const std::string sentinel = "10110";
+  const std::string expected = "1" "0000" + indexBits + "00111111100000000000000000000000" +
+                               std::string( components - 1, '0' );
+  GsPrediction source;
+  source.setShNumComponents( components );
+  source.setUsePredictionFlag( 0, true );
+  source.setNumPredSrcMinus1( 0, 0 );
+  source.setPredSrcIdx( 0, 0, sourceIndex );
+  source.setPredCoeff( 0, 0, 1.0f );
+
+  PCCBitstream written;
+  PCCBitstreamWriter::gsPrediction( written, source, components );
+  appendBits( written, sentinel );
+  written.beginning();
+  for ( char bit : expected + sentinel ) {
+    if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ), "Prediction writer bit mismatch" ) )
+      return false;
+  }
+
+  PCCBitstream encoded;
+  appendBits( encoded, expected + sentinel );
+  encoded.beginning();
+  GsPrediction decoded;
+  PCCBitstreamReader::gsPrediction( encoded, decoded, components );
+  return check( decoded.getPredSrcIdx( 0, 0 ) == sourceIndex && decoded.getPredCoeff( 0, 0 ) == 1.0f &&
+                    encoded.read( 5 ) == 22,
+                "Prediction reader value or alignment mismatch" );
+}
+
 static bool testAaps() {
   AapsVpccGsExtension source;
   source.setDequantizationPresentFlag( true );
@@ -139,6 +169,70 @@ static bool testAaps() {
                     decoded.getGsDequantization().getShNumChan( 0 ) == 3 &&
                     decoded.getGsDequantization().getShNumChan( 1 ) == 3 && decoded.getGsShProperty() == property,
                 "AAPS component count or mapping mismatch" );
+}
+
+static bool testAapsPrediction() {
+  AapsVpccGsExtension source;
+  source.setDequantizationPresentFlag( true );
+  source.setPredEnableFlag( true );
+  auto &dequant = source.getGsDequantization();
+  dequant.setShNumLvl( 2 );
+  dequant.setShNumChan( 0, 2 );
+  dequant.setShNumChan( 1, 4 );
+  auto &prediction = source.getGsPrediction();
+  prediction.setShNumComponents( 6 );
+  prediction.setUsePredictionFlag( 0, true );
+  prediction.setNumPredSrcMinus1( 0, 0 );
+  prediction.setPredSrcIdx( 0, 0, 5 );
+  prediction.setPredCoeff( 0, 0, 1.0f );
+
+  PCCBitstream bitstream;
+  PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
+  appendBits( bitstream, "10110" );
+  bitstream.beginning();
+  AapsVpccGsExtension decoded;
+  PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
+  return check( decoded.getGsPrediction().getShNumComponents() == 6 &&
+                    decoded.getGsPrediction().getPredSrcIdx( 0, 0 ) == 5 && bitstream.read( 5 ) == 22,
+                "AAPS prediction count or alignment mismatch" );
+}
+
+static bool testLargeAapsCounts() {
+  for ( bool manyBands : { false, true } ) {
+    AapsVpccGsExtension source;
+    source.setDequantizationPresentFlag( true );
+    auto &dequant = source.getGsDequantization();
+    dequant.setShNumLvl( manyBands ? 256 : 1 );
+    if ( !manyBands ) dequant.setShNumChan( 0, 256 );
+    PCCBitstream bitstream;
+    PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
+    appendBits( bitstream, "10110" );
+    bitstream.beginning();
+    AapsVpccGsExtension decoded;
+    PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
+    auto &counts = decoded.getGsDequantization();
+    if ( !check( counts.getShNumLvl() == ( manyBands ? 256u : 1u ) &&
+                     ( manyBands || counts.getShNumChan( 0 ) == 256 ) && bitstream.read( 5 ) == 22,
+                 "AAPS SH counts were truncated" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testLargeTransform() {
+  Gs2DTransform source;
+  for ( size_t i = 0; i < 17; ++i ) source.setTrColType( i, i % 5 );
+  GsSphericalHarmonicsProperty mapping;
+  PCCBitstream bitstream;
+  PCCBitstreamWriter::gs2DTransform( bitstream, source, mapping, 17 );
+  appendBits( bitstream, "10110" );
+  bitstream.beginning();
+  Gs2DTransform decoded;
+  PCCBitstreamReader::gs2DTransform( bitstream, decoded, mapping, 17 );
+  for ( size_t i = 0; i < 17; ++i ) {
+    if ( !check( decoded.getTrColType( i ) == i % 5, "SH column transform count was truncated" ) ) return false;
+  }
+  return check( bitstream.read( 5 ) == 22, "SH transform alignment mismatch" );
 }
 
 static bool testGsExtension() {
@@ -350,5 +444,9 @@ int main( int argc, char **argv ) {
   for ( const auto &test : cases ) {
     if ( !testCase( test ) ) return 1;
   }
-  return testImplicitMapping() && testAaps() && testGsExtension() && testAapsRbsp() ? 0 : 1;
+  return testImplicitMapping() && testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
+                 testPrediction( 48, 47, "101111" ) && testAaps() && testAapsPrediction() && testLargeAapsCounts() &&
+                 testLargeTransform() && testGsExtension() && testAapsRbsp()
+             ? 0
+             : 1;
 }

@@ -1721,6 +1721,7 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
   // Store SH coefficient count
   params.shCoefficientCount_ = input.getSphericalHarmonicsCount();
   if ( params.shCoefficientCount_ == 0 ) params.shCoefficientCount_ = kMaxShCoefficientCount;
+  output.setSphericalHarmonicsCount( params.shCoefficientCount_ );
 
   // Store limits used
   for ( size_t c = 0; c < params.shCoefficientCount_; ++c ) {
@@ -1744,7 +1745,7 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
   if ( params.enableShNonUniformQuantization_ ) {
     int tpOffset = 0;
     int ssOffset = 0;
-    for ( int l = 0; l < kMaxShCoefficientCount; ++l ) {
+    for ( size_t l = 0; l < params.shCoefficientCount_; ++l ) {
       for ( int ch = 0; ch < 3; ++ch ) {
         int    idx         = l * 3 + ch;
         int    M           = params.shNumRegionsMinus1_[idx];
@@ -1964,7 +1965,7 @@ void PCCAdaptation::initializeShTransformParams( PCCAdaptationParameters &params
     for ( int band : groups[g] ) {
       if ( band < shCoefCount ) filtered.push_back( band );
     }
-    if ( filtered.empty() ) continue;
+    if ( filtered.empty() || ( !kltFlag[g] && filtered.size() == 1 ) ) continue;
     params.shTrGrpRow_.push_back( filtered );
     params.shTrTypeRow_.push_back( trTypeRow[g] );
     params.shKltFlag_.push_back( kltFlag[g] );
@@ -2346,7 +2347,7 @@ bool PCCAdaptation::sphericalHarmonicsTransform2D( PCCPointSetGS &pointCloud, PC
   const double tr2x2[3][2][2] = {
       { { 1.0, 0.0 }, { 0.0, 1.0 } }, { { 1.0, 0.0 }, { 0.0, 1.0 } }, { { 0.5, 0.5 }, { 0.5, -0.5 } } };
 
-  std::vector<int> colTr( kMaxShCoefficientCount, 1 );
+  std::vector<int> colTr( params.shCoefficientCount_, 1 );
   for ( size_t gi = 0; gi < params.shTrGrpRow_.size(); ++gi ) {
     if ( params.shKltFlag_[gi] == 1 ) {
       for ( int idx : params.shTrGrpRow_[gi] ) { colTr[idx] = 0; }
@@ -2358,7 +2359,7 @@ bool PCCAdaptation::sphericalHarmonicsTransform2D( PCCPointSetGS &pointCloud, PC
   // Column transform
   for ( size_t p = 0; p < pointCount; ++p ) {
     auto &sh = shData[p];
-    for ( size_t i = 0; i < kMaxShCoefficientCount; ++i ) {
+    for ( size_t i = 0; i < params.shCoefficientCount_; ++i ) {
       if ( colTr[i] == 1 ) {
         int    type = params.shTrTypeCol_[i];
         double r = sh[i][0], g = sh[i][1], b = sh[i][2];
@@ -2458,12 +2459,14 @@ bool PCCAdaptation::sphericalHarmonicsLinearPrediction( PCCPointSetGS &pointClou
   if ( !pointCloud.hasSphericalHarmonics() ) return false;
   const size_t pointCount  = pointCloud.getPointCount();
   const size_t shCoefCount = pointCloud.getSphericalHarmonicsCount();
-  if ( pointCount == 0 || shCoefCount < kMaxShCoefficientCount ) return false;
+  params.shPredictionEntries_.clear();
+  if ( pointCount == 0 || shCoefCount <= 9 ) return false;
 
   auto &shData = pointCloud.getSphericalHarmonics();
 
   // std ratio gate (matching Python: idx3 = [11, 13, 12])
   double sumStd1 = 0.0, sumStd3 = 0.0;
+  size_t countStd3 = 0;
   {
     int idx3[3] = { 11, 13, 12 };
     for ( int l = 1; l <= 9; l++ ) {
@@ -2480,6 +2483,7 @@ bool PCCAdaptation::sphericalHarmonicsLinearPrediction( PCCPointSetGS &pointClou
       }
     }
     for ( int k = 0; k < 3; k++ ) {
+      if ( static_cast<size_t>( idx3[k] ) >= shCoefCount ) continue;
       for ( int ch = 0; ch < 3; ch++ ) {
         double sum = 0.0, sumSq = 0.0;
         for ( size_t p = 0; p < pointCount; p++ ) {
@@ -2490,20 +2494,22 @@ bool PCCAdaptation::sphericalHarmonicsLinearPrediction( PCCPointSetGS &pointClou
         double mean = sum / pointCount;
         double var  = sumSq / pointCount - mean * mean;
         sumStd3 += std::sqrt( std::max( 0.0, var ) );
+        ++countStd3;
       }
     }
   }
+  if ( countStd3 == 0 ) return true;
   double meanStd1 = sumStd1 / ( 9 * 3 );
-  double meanStd3 = sumStd3 / ( 3 * 3 );
+  double meanStd3 = sumStd3 / countStd3;
   if ( meanStd3 < 1e-9 || meanStd1 / meanStd3 <= 8.0 ) { return true; }
 
-  const int   fullDim     = kMaxShComponentCount;
+  const int   fullDim     = static_cast<int>( shCoefCount * 3 );
   const int   maxSrc      = 3;
   const float reductionth = 0.05;
   const int   srcStart    = 0;
   const int   srcEnd      = 27;
   const int   tgtStart    = 27;
-  const int   tgtEnd      = kMaxShComponentCount;
+  const int   tgtEnd      = fullDim;
 
   params.shPredictionEntries_.resize( fullDim );
 
@@ -2659,7 +2665,7 @@ bool PCCAdaptation::sphericalHarmonicsInvTransform2D( PCCPointSetGS             
   const double itr2x2[3][2][2] = {
       { { 1.0, 0.0 }, { 0.0, 1.0 } }, { { 1.0, 0.0 }, { 0.0, 1.0 } }, { { 1.0, 1.0 }, { 1.0, -1.0 } } };
 
-  std::vector<int> colTr( kMaxShCoefficientCount, 1 );
+  std::vector<int> colTr( params.shCoefficientCount_, 1 );
   for ( size_t i = 0; i < params.shTrGrpRow_.size(); ++i ) {
     if ( params.shKltFlag_[i] == 1 ) {
       for ( int idx : params.shTrGrpRow_[i] ) { colTr[idx] = 0; }
@@ -2738,7 +2744,7 @@ bool PCCAdaptation::sphericalHarmonicsInvTransform2D( PCCPointSetGS             
   // Inverse Column transform
   for ( size_t p = 0; p < pointCount; ++p ) {
     auto &sh = shData[p];
-    for ( size_t i = 0; i < kMaxShCoefficientCount; ++i ) {
+    for ( size_t i = 0; i < params.shCoefficientCount_; ++i ) {
       if ( colTr[i] == 1 ) {
         int    type = params.shTrTypeCol_[i];
         double y = sh[i][0], u = sh[i][1], v = sh[i][2];
@@ -2908,31 +2914,34 @@ bool PCCAdaptation::extractSHQuantRegions( const PCCPointSetGS &input, PCCAdapta
   double       sum1 = 0.0, sumSq1 = 0.0;
   double       sum3 = 0.0, sumSq3 = 0.0;
   const int    idx3_arr[3] = { 11, 13, 12 };
-  const size_t count1      = pointCount * 9 * 3;
-  const size_t count3      = pointCount * 3 * 3;
+  size_t       count1      = 0;
+  size_t       count3      = 0;
 
   for ( size_t p = 0; p < pointCount; ++p ) {
-    for ( size_t l = 1; l <= 9; ++l ) {
+    for ( size_t l = 1; l <= 9 && l < shCoefCount; ++l ) {
       for ( int ch = 0; ch < 3; ++ch ) {
         double val = input.getSphericalHarmonics()[p][l][ch];
         sum1 += val;
         sumSq1 += val * val;
+        ++count1;
       }
     }
     for ( int i = 0; i < 3; ++i ) {
       size_t l = idx3_arr[i];
+      if ( l >= shCoefCount ) continue;
       for ( int ch = 0; ch < 3; ++ch ) {
         double val = input.getSphericalHarmonics()[p][l][ch];
         sum3 += val;
         sumSq3 += val * val;
+        ++count3;
       }
     }
   }
 
-  double mean1 = sum1 / count1;
-  double mean3 = sum3 / count3;
-  double var1  = ( sumSq1 / count1 ) - ( mean1 * mean1 );
-  double var3  = ( sumSq3 / count3 ) - ( mean3 * mean3 );
+  double mean1 = count1 ? sum1 / count1 : 0.0;
+  double mean3 = count3 ? sum3 / count3 : 0.0;
+  double var1  = count1 ? ( sumSq1 / count1 ) - ( mean1 * mean1 ) : 0.0;
+  double var3  = count3 ? ( sumSq3 / count3 ) - ( mean3 * mean3 ) : 0.0;
   double std1  = std::sqrt( std::max( 0.0, var1 ) );
   double std3  = std::sqrt( std::max( 0.0, var3 ) );
 

@@ -286,8 +286,8 @@ class GsDequantization {
   bool     getShSameNumRegionMius1Flag() const { return shSameNumRegionMius1Flag_; }
   bool     getShSameQuantRegionTransitionPointFlag() const { return shSameQuantRegionTransitionPointFlag_; }
   bool     getShSameRegionStepSizeFlag() const { return shSameRegionStepSizeFlag_; }
-  uint8_t  getShNumLvl() { return shNumLvl_; }
-  uint8_t  getShNumChan( int i ) { return shNumChan_[i]; }
+  uint32_t getShNumLvl() { return shNumLvl_; }
+  uint32_t getShNumChan( int i ) { return shNumChan_[i]; }
   float    getMinSh( int i, int j ) { return minSH_[i][j]; }
   float    getMaxSh( int i, int j ) { return maxSH_[i][j]; }
   uint32_t getNumQuantRegionsMinus1( int i, int j ) { return numQuantRegionsMinus1_[i][j]; }
@@ -506,7 +506,10 @@ class Gs2DTransform {
   bool operator!=( const Gs2DTransform &other ) const { return !( *this == other ); }
 
   uint8_t getTrColType( size_t i ) { return trColType_[i]; }
-  void    setTrColType( size_t i, uint8_t value ) { trColType_[i] = value; }
+  void    setTrColType( size_t i, uint8_t value ) {
+    if ( i >= trColType_.size() ) trColType_.resize( i + 1, 0 );
+    trColType_[i] = value;
+  }
 
   uint8_t getTrRowNumGroups() { return trRowNumGroups_; }
   void    setTrRowNumGroups( uint8_t value ) {

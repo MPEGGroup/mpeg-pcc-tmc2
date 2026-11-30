@@ -366,6 +366,7 @@ void PCCPointSet3::swap( PCCPointSet3 &newPointcloud ) {
   rotations_.swap( newPointcloud.rotations_ );
   scales_.swap( newPointcloud.scales_ );
   sphericalHarmonics_.swap( newPointcloud.sphericalHarmonics_ );
+  std::swap( shCoefficientCount_, newPointcloud.shCoefficientCount_ );
   opacities_.swap( newPointcloud.opacities_ );
 }
 bool PCCPointSet3::isBboxEmpty( PCCBox3D bbox ) const {
@@ -407,6 +408,11 @@ bool PCCPointSet3::isRawPointsBboxEmpty( std::vector<size_t> rawPoints, PCCBox3D
 }
 
 bool PCCPointSet3::write( const std::string &fileName, const bool asAscii ) {
+  if ( hasSphericalHarmonics() &&
+       ( shCoefficientCount_ == 0 || shCoefficientCount_ > GSSphericalHarmonics::MAX_SH_COEFFS ) ) {
+    std::cerr << "Error: unsupported spherical harmonics count in PLY output." << std::endl;
+    return false;
+  }
   std::ofstream fout( fileName, std::ofstream::out );
   if ( !fout.is_open() ) { return false; }
   const size_t pointCount = getPointCount();
@@ -459,7 +465,7 @@ bool PCCPointSet3::write( const std::string &fileName, const bool asAscii ) {
     fout << "property uint16 f_dc_0" << std::endl;
     fout << "property uint16 f_dc_1" << std::endl;
     fout << "property uint16 f_dc_2" << std::endl;
-    for ( int i = 3; i < static_cast<int>( GSSphericalHarmonics::MAX_SH_COEFFS * 3 ); i++ ) {
+    for ( size_t i = 3; i < shCoefficientCount_ * 3; i++ ) {
       fout << "property uint16 f_rest_" << i - 3 << std::endl;
     }
   }
@@ -498,7 +504,7 @@ bool PCCPointSet3::write( const std::string &fileName, const bool asAscii ) {
 
       if ( hasSphericalHarmonics() ) {
         auto sh = getSphericalHarmonic( i );
-        for ( int j = 0; j < static_cast<int>( GSSphericalHarmonics::MAX_SH_COEFFS ); j++ ) {
+        for ( size_t j = 0; j < shCoefficientCount_; j++ ) {
           fout << " " << static_cast<int>( sh[j][0] ) << " " << static_cast<int>( sh[j][1] ) << " "
                << static_cast<int>( sh[j][2] );
         }
@@ -550,7 +556,7 @@ bool PCCPointSet3::write( const std::string &fileName, const bool asAscii ) {
       uint16_t value1;
       if ( hasSphericalHarmonics() ) {
         auto sh = getSphericalHarmonic( i );
-        for ( int j = 0; j < static_cast<int>( GSSphericalHarmonics::MAX_SH_COEFFS ); j++ ) {
+        for ( size_t j = 0; j < shCoefficientCount_; j++ ) {
           value1 = sh[j][0];
           fout.write( reinterpret_cast<const char *>( &value1 ), sizeof( uint16_t ) );
           value1 = sh[j][1];
@@ -865,6 +871,13 @@ bool PCCPointSet3::read( const std::string &fileName, const bool readNormals ) {
   withSphericalHarmonics_ =
       indexSphericalHarmonics.size() > 0 && std::all_of( indexSphericalHarmonics.begin(), indexSphericalHarmonics.end(),
                                                          []( size_t i ) { return i != g_undefined_index; } );
+  if ( !indexSphericalHarmonics.empty() &&
+       ( !withSphericalHarmonics_ || indexSphericalHarmonics.size() % 3 != 0 ||
+         indexSphericalHarmonics.size() > GSSphericalHarmonics::MAX_SH_COEFFS * 3 ) ) {
+    std::cerr << "Error: unsupported spherical harmonics properties in PLY." << std::endl;
+    return false;
+  }
+  shCoefficientCount_ = indexSphericalHarmonics.size() / 3;
   withOpacities_ = indexOpacity != g_undefined_index;
   withScales_ =
       indexScale[0] != g_undefined_index && indexScale[1] != g_undefined_index && indexScale[2] != g_undefined_index;
@@ -893,7 +906,7 @@ bool PCCPointSet3::read( const std::string &fileName, const bool readNormals ) {
 
       if ( hasSphericalHarmonics() ) {
         auto &sphericalHarmonic = sphericalHarmonics_[pointCounter];
-        for ( int i = 0; i < static_cast<int>( GSSphericalHarmonics::MAX_SH_COEFFS * 3 ); i++ ) {
+        for ( size_t i = 0; i < indexSphericalHarmonics.size(); i++ ) {
           auto index                      = indexSphericalHarmonics[i];
           sphericalHarmonic[i / 3][i % 3] = atoi( tokens[index].c_str() );
         }

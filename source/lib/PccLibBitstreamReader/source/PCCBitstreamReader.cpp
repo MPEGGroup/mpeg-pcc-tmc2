@@ -3266,6 +3266,7 @@ void PCCBitstreamReader::gsPrediction( PCCBitstream &bitstream, GsPrediction &pr
   int   value;
   float valueFlt;
   TRACE_BITSTREAM_IN( "%s", __func__ );
+  const uint32_t numBits = numShComps ? static_cast<uint32_t>( ceilLog2( numShComps ) ) : 0;
   pred.setShNumComponents( numShComps );
   for ( int i = 0; i < pred.getShNumComponents(); i++ ) {
     READ_CODE_DESC( value, 1, "gsp_use_prediction_flag" );
@@ -3274,7 +3275,7 @@ void PCCBitstreamReader::gsPrediction( PCCBitstream &bitstream, GsPrediction &pr
       READ_CODE_DESC( value, 4, "gsp_num_pred_src_minus1" );
       pred.setNumPredSrcMinus1( i, value );
       for ( int j = 0; j <= pred.getNumPredSrcMinus1( i ); j++ ) {
-        READ_CODE_DESC( value, 6, "gsp_pred_src_idx" );
+        READ_CODE_DESC( value, numBits, "gsp_pred_src_idx" );
         pred.setPredSrcIdx( i, j, value );
         READ_FLOAT_DESC( valueFlt, "gsp_pred_coeff" );
         pred.setPredCoeff( i, j, valueFlt );

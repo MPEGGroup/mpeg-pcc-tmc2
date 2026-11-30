@@ -319,7 +319,13 @@ bool PCCPointSetGS::read( const std::string &fileName ) {
   withSphericalHarmonics_ =
       !indexSH.empty() && std::all_of( indexSH.begin(), indexSH.end(), [&]( size_t i ) { return i != UNDEFINED; } );
 
-  if ( withSphericalHarmonics_ ) { shCoefficientCount_ = indexSH.size() / 3; }
+  if ( !indexSH.empty() &&
+       ( !withSphericalHarmonics_ || indexSH.size() % 3 != 0 ||
+         indexSH.size() > GSSphericalHarmonics::MAX_SH_COEFFS * 3 ) ) {
+    std::cerr << "Error: unsupported spherical harmonics properties in PLY." << std::endl;
+    return false;
+  }
+  shCoefficientCount_ = indexSH.size() / 3;
 
   // Allocate storage
   resize( pointCount );
@@ -465,6 +471,11 @@ bool PCCPointSetGS::read( const std::string &fileName ) {
 }
 
 bool PCCPointSetGS::write( const std::string &fileName, bool asAscii ) const {
+  if ( hasSphericalHarmonics() &&
+       ( shCoefficientCount_ == 0 || shCoefficientCount_ > GSSphericalHarmonics::MAX_SH_COEFFS ) ) {
+    std::cerr << "Error: unsupported spherical harmonics count in PLY output." << std::endl;
+    return false;
+  }
   std::ofstream fout( fileName, asAscii ? std::ios::out : ( std::ios::out | std::ios::binary ) );
   if ( !fout.is_open() ) {
     std::cerr << "Error: Cannot open file " << fileName << " for writing!" << std::endl;

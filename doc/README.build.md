@@ -66,13 +66,16 @@ $ cmake --build . --config Release --parallel 8
 
 ### Regression tests
 
-Configure with `-DTMC2_BUILD_TESTING=ON`, then build and run the bitstream tests:
+Configure with `-DTMC2_BUILD_TESTING=ON`, then build and run the GS regression tests:
 
 ```console
-$ cmake --build build --config Release --target test_gs_sh_mapping
+$ cmake --build build --config Release --target test_gs_sh_mapping test_gs_sh_point_set
 $ cd build
-$ ctest -C Release --output-on-failure -R gs_sh_mapping
+$ ctest -C Release --output-on-failure -R gs_sh_
 ```
+
+GS point-cloud adaptation currently supports 3 to 48 SH components in groups of three.
+Larger or incomplete groups are rejected by the decoder and PLY readers.
 
 ### External dependencies
 
