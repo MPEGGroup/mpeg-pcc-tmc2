@@ -3032,16 +3032,14 @@ void PCCBitstreamWriter::gsShProperty( PCCBitstream                 &bitstream,
   TRACE_BITSTREAM_IN( "%s", __func__ );
   WRITE_CODE( gshp.getShExplicitMappingFlag(), 1 );
   if ( gshp.getShExplicitMappingFlag() == 1 ) {
-    uint32_t numShComps = GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS;
-    {
-      uint32_t bitWidth = (uint32_t)std::ceil( std::log2( (double)numShComps ) );
-      if ( bitWidth < 1 ) bitWidth = 1;
-      WRITE_CODE( gshp.getTotalCodedComponentsMinus1(), bitWidth );
+    if ( numShComps == 0 ) {
+      std::cerr << "Error: explicit SH mapping requires at least one component." << std::endl;
+      exit( EXIT_FAILURE );
     }
-    uint32_t       tableSize = gshp.getTotalCodedComponentsMinus1() + 1;
-    const uint32_t kBitWidth =
-        (uint32_t)std::ceil( std::log2( (double)GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS ) );
-    for ( uint32_t m = 0; m < tableSize; m++ ) { WRITE_CODE( gshp.getShMappingTable( m ), kBitWidth ); }
+    const uint32_t bitWidth  = static_cast<uint32_t>( ceilLog2( numShComps ) );
+    const uint32_t tableSize = gshp.getTotalCodedComponentsMinus1() + 1;
+    WRITE_CODE( gshp.getTotalCodedComponentsMinus1(), bitWidth );
+    for ( uint32_t m = 0; m < tableSize; m++ ) { WRITE_CODE( gshp.getShMappingTable( m ), bitWidth ); }
   }
   TRACE_BITSTREAM_OUT( "%s", __func__ );
 }

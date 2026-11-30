@@ -3113,19 +3113,17 @@ void PCCBitstreamReader::gsShProperty( PCCBitstream                 &bitstream,
   READ_CODE_DESC( value, 1, "ShExplicitMappingFlag" );
   gshp.setShExplicitMappingFlag( value );
   if ( gshp.getShExplicitMappingFlag() == 1 ) {
-    uint32_t numShComps = GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS;
-    {
-      uint32_t bitWidth = (uint32_t)std::ceil( std::log2( (double)numShComps ) );
-      if ( bitWidth < 1 ) bitWidth = 1;
-      READ_CODE_DESC( value, bitWidth, "TotalCodedComponentsMinus1" );
+    if ( numShComps == 0 ) {
+      std::cerr << "Error: explicit SH mapping requires at least one component." << std::endl;
+      exit( EXIT_FAILURE );
     }
+    const uint32_t bitWidth = static_cast<uint32_t>( ceilLog2( numShComps ) );
+    READ_CODE_DESC( value, bitWidth, "TotalCodedComponentsMinus1" );
     gshp.setTotalCodedComponentsMinus1( value );
-    uint32_t       tableSize = value + 1;
-    const uint32_t kBitWidth =
-        (uint32_t)std::ceil( std::log2( (double)GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS ) );
+    uint32_t tableSize = value + 1;
     gshp.resizeShMappingTable( tableSize );
     for ( uint32_t m = 0; m < tableSize; m++ ) {
-      READ_CODE_DESC( value, kBitWidth, "ShMappingTable" );
+      READ_CODE_DESC( value, bitWidth, "ShMappingTable" );
       gshp.setShMappingTable( m, value );
     }
   }

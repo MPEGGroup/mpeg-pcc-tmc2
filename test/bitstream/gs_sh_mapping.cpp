@@ -1,0 +1,205 @@
+/* The copyright in this software is being made available under the BSD
+ * License, included below. This software may be subject to other third party
+ * and contributor rights, including patent rights, and no such rights are
+ * granted under this license.
+ *
+ * Copyright (c) 2010-2025, ISO/IEC
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ *  * Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *  * Neither the name of the ISO/IEC nor the names of its contributors may
+ *    be used to endorse or promote products derived from this software without
+ *    specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+ * THE POSSIBILITY OF SUCH DAMAGE.
+ */
+#include "PCCBitstreamCommon.h"
+#include "PCCBitstream.h"
+#include "PCCPackedVideoExtension.h"
+#include "PCCVpccExtension.h"
+#include <map>
+#include <iostream>
+#include <string>
+#include <vector>
+
+// Exercise the syntax methods without adding a public production API.
+#define private public
+#include "PCCBitstreamReader.h"
+#include "PCCBitstreamWriter.h"
+#undef private
+
+using namespace pcc;
+
+struct TestCase {
+  uint32_t              components;
+  std::vector<uint32_t> mapping;
+  std::string           expectedBits;
+};
+
+static bool check( bool condition, const std::string &message ) {
+  if ( !condition ) { std::cerr << message << std::endl; }
+  return condition;
+}
+
+static void appendBits( PCCBitstream &bitstream, const std::string &bits ) {
+  for ( char bit : bits ) { bitstream.write( bit == '1', 1 ); }
+}
+
+static bool testCase( const TestCase &test ) {
+  const std::string            sentinel = "10110";
+  GsSphericalHarmonicsProperty source;
+  source.setShExplicitMappingFlag( true );
+  source.setTotalCodedComponentsMinus1( static_cast<uint32_t>( test.mapping.size() - 1 ) );
+  source.resizeShMappingTable( test.mapping.size() );
+  for ( size_t i = 0; i < test.mapping.size(); ++i ) { source.setShMappingTable( i, test.mapping[i] ); }
+
+  PCCBitstream written;
+  PCCBitstreamWriter::gsShProperty( written, source, test.components );
+  appendBits( written, sentinel );
+  written.beginning();
+  for ( char bit : test.expectedBits + sentinel ) {
+    if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ),
+                 "Writer bit mismatch for " + std::to_string( test.components ) + " components" ) ) {
+      return false;
+    }
+  }
+
+  PCCBitstream encoded;
+  appendBits( encoded, test.expectedBits + sentinel );
+  encoded.beginning();
+  GsSphericalHarmonicsProperty decoded;
+  PCCBitstreamReader::gsShProperty( encoded, decoded, test.components );
+  if ( !check( decoded == source, "Reader mapping mismatch for " + std::to_string( test.components ) + " components" ) )
+    return false;
+  for ( char bit : sentinel ) {
+    if ( !check( encoded.read( 1 ) == static_cast<uint32_t>( bit == '1' ),
+                 "Reader alignment mismatch for " + std::to_string( test.components ) + " components" ) ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool testImplicitMapping() {
+  GsSphericalHarmonicsProperty source;
+  PCCBitstream                 written;
+  PCCBitstreamWriter::gsShProperty( written, source, 0 );
+  appendBits( written, "10110" );
+  written.beginning();
+  if ( !check( written.read( 1 ) == 0 && written.read( 5 ) == 22, "Implicit mapping writer mismatch" ) ) return false;
+
+  PCCBitstream encoded;
+  appendBits( encoded, "010110" );
+  encoded.beginning();
+  GsSphericalHarmonicsProperty decoded;
+  PCCBitstreamReader::gsShProperty( encoded, decoded, 0 );
+  return check( !decoded.getShExplicitMappingFlag() && encoded.read( 5 ) == 22, "Implicit mapping reader mismatch" );
+}
+
+static bool testAaps() {
+  AapsVpccGsExtension source;
+  source.setDequantizationPresentFlag( true );
+  source.setShPropertyPresentFlag( true );
+  auto &dequant = source.getGsDequantization();
+  dequant.setShNumLvl( 2 );
+  dequant.setShNumChan( 0, 3 );
+  dequant.setShNumChan( 1, 3 );
+  dequant.setShPresentFlag( true );
+  auto &property = source.getGsShProperty();
+  property.setShExplicitMappingFlag( true );
+  property.setTotalCodedComponentsMinus1( 1 );
+  property.resizeShMappingTable( 2 );
+  property.setShMappingTable( 0, 5 );
+  property.setShMappingTable( 1, 0 );
+
+  PCCBitstream bitstream;
+  PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
+  bitstream.beginning();
+  AapsVpccGsExtension decoded;
+  PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
+  return check( decoded.getGsDequantization().getShNumLvl() == 2 &&
+                    decoded.getGsDequantization().getShNumChan( 0 ) == 3 &&
+                    decoded.getGsDequantization().getShNumChan( 1 ) == 3 && decoded.getGsShProperty() == property,
+                "AAPS component count or mapping mismatch" );
+}
+
+int main( int argc, char **argv ) {
+  if ( argc == 2 ) {
+    PCCBitstream                 bitstream;
+    GsSphericalHarmonicsProperty property;
+    if ( std::string( argv[1] ) == "zero-reader" ) {
+      appendBits( bitstream, "1" );
+      bitstream.beginning();
+      PCCBitstreamReader::gsShProperty( bitstream, property, 0 );
+    } else if ( std::string( argv[1] ) == "zero-writer" ) {
+      property.setShExplicitMappingFlag( true );
+      PCCBitstreamWriter::gsShProperty( bitstream, property, 0 );
+    } else {
+      return 2;
+    }
+    return 0;
+  }
+
+  const std::vector<TestCase> cases = {
+      { 1, { 0 }, "1" },
+      { 3,
+        { 2, 0, 1 },
+        "1"
+        "10"
+        "10"
+        "00"
+        "01" },
+      { 4,
+        { 3, 0 },
+        "1"
+        "01"
+        "11"
+        "00" },
+      { 5,
+        { 4, 1 },
+        "1"
+        "001"
+        "100"
+        "001" },
+      { 16,
+        { 15, 0 },
+        "1"
+        "0001"
+        "1111"
+        "0000" },
+      { 17,
+        { 16, 0 },
+        "1"
+        "00001"
+        "10000"
+        "00000" },
+      { 48,
+        { 47, 0, 31 },
+        "1"
+        "000010"
+        "101111"
+        "000000"
+        "011111" },
+  };
+  for ( const auto &test : cases ) {
+    if ( !testCase( test ) ) return 1;
+  }
+  return testImplicitMapping() && testAaps() ? 0 : 1;
+}

@@ -64,6 +64,16 @@ $ cmake ..
 $ cmake --build . --config Release --parallel 8 
 ```
 
+### Regression tests
+
+Configure with `-DTMC2_BUILD_TESTING=ON`, then build and run the bitstream tests:
+
+```console
+$ cmake --build build --config Release --target test_gs_sh_mapping
+$ cd build
+$ ctest -C Release --output-on-failure -R gs_sh_mapping
+```
+
 ### External dependencies
 
 According to the CMake options defined in the CMakeLists.txt, the TMC2 required some external dependencies to work: 

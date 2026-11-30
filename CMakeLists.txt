@@ -39,6 +39,7 @@ option(BITSTREAM_TRACE "Enable bitstream traces" TRUE)
 option(CODEC_TRACE "Enable encoder and decoder process traces" FALSE)
 option(SEI_TRACE "Enable SEI bitstream traces" FALSE)
 option(CONFORMANCE_TRACE "Enable conformance traces" FALSE)
+option(TMC2_BUILD_TESTING "Build TMC2 regression tests" FALSE)
 
 # include the v3c parser for conformance check
 option(USE_V3C_CPP_CODER "Include v3c-cpp-coder subdirectory" TRUE)
@@ -137,6 +138,11 @@ add_subdirectory(source/app/PccAppVideoDecoder)
 add_subdirectory(source/app/PccAppColorConverter)
 add_subdirectory(source/app/PccAppNormalGenerator)
 add_subdirectory(source/app/PccGs4AppEncoder)
+
+if(TMC2_BUILD_TESTING)
+  enable_testing()
+  add_subdirectory(test/bitstream)
+endif()
 
 if(USE_V3C_CPP_CODER)
   set(v3c_coder_BUILD_TESTING OFF)

@@ -1,0 +1,15 @@
+add_executable(test_gs_sh_mapping gs_sh_mapping.cpp)
+target_include_directories(
+  test_gs_sh_mapping PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamReader/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamWriter/include)
+target_link_libraries(test_gs_sh_mapping PRIVATE PccLibBitstreamReader PccLibBitstreamWriter)
+
+add_test(NAME gs_sh_mapping COMMAND test_gs_sh_mapping)
+foreach(mode IN ITEMS zero-reader zero-writer)
+  add_test(
+    NAME gs_sh_mapping_${mode}
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:test_gs_sh_mapping> -DMODE=${mode}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid.cmake)
+endforeach()
