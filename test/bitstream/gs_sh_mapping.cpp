@@ -114,6 +114,54 @@ static bool testImplicitMapping() {
   return check( !decoded.getShExplicitMappingFlag() && encoded.read( 5 ) == 22, "Implicit mapping reader mismatch" );
 }
 
+static bool testSharedShTransitionDeltas() {
+  PCCBitstream encoded;
+  encoded.writeUvlc( 0 );
+  for ( int i = 0; i < 3; ++i ) {
+    encoded.writeFloat( 0.0f );
+    encoded.writeFloat( 1.0f );
+  }
+  encoded.write( 0, 1 );  // Rotation absent.
+  encoded.write( 0, 1 );  // Scale absent.
+  encoded.write( 0, 1 );  // Opacity absent.
+  encoded.write( 1, 1 );  // SH present.
+  encoded.write( 1, 1 );  // Multiple regions enabled.
+  encoded.write( 1, 1 );  // Same number of regions.
+  encoded.write( 1, 1 );  // Same transition points.
+  encoded.write( 1, 1 );  // Same step sizes.
+  encoded.write( 1, 1 );  // Same min/max.
+  encoded.writeFloat( -1.0f );
+  encoded.writeFloat( 1.0f );
+  encoded.writeUvlc( 2 );  // Two transition points.
+  encoded.writeUvlc( 3 );
+  encoded.writeUvlc( 7 );
+  encoded.writeFloat( 0.5f );
+  encoded.writeFloat( 1.5f );
+  encoded.write( 22, 5 );
+  encoded.beginning();
+
+  GsDequantization decoded;
+  decoded.setShNumLvl( 2 );
+  decoded.setShNumChan( 0, 2 );
+  decoded.setShNumChan( 1, 2 );
+  PCCBitstreamReader::gsDequantization( encoded, decoded );
+
+  for ( int i = 0; i < 2; ++i ) {
+    for ( int c = 0; c < 2; ++c ) {
+      if ( !check( decoded.getNumQuantRegionsMinus1( i, c ) == 2, "Shared SH region count mismatch" ) ) return false;
+      const uint16_t expectedDelta[2] = { 3, 7 };
+      const uint16_t expectedPoint[2] = { 3, 10 };
+      for ( int m = 0; m < 2; ++m ) {
+        if ( !check( decoded.getQuantRegionTransitionPointDelta( i, c, m ) == expectedDelta[m] &&
+                         decoded.getQuantRegionTransitionPoint( i, c, m ) == expectedPoint[m],
+                     "Shared SH transition delta or absolute point was not inferred" ) )
+          return false;
+      }
+    }
+  }
+  return check( encoded.read( 5 ) == 22, "Shared SH transition parsing lost following syntax alignment" );
+}
+
 static bool testKltMatrixOrder( bool reduced, bool explicitMapping ) {
   const float matrix[3][3] = { { 1, -2, 3 }, { 4, 5, -6 }, { 7, -8, 9 } };
   const int retained = reduced ? 2 : 3;
@@ -668,7 +716,8 @@ int main( int argc, char **argv ) {
   for ( const auto &test : cases ) {
     if ( !testCase( test ) ) return 1;
   }
-  return testImplicitMapping() && testKltMatrixOrder( false, false ) && testKltMatrixOrder( false, true ) &&
+  return testImplicitMapping() && testSharedShTransitionDeltas() &&
+                 testKltMatrixOrder( false, false ) && testKltMatrixOrder( false, true ) &&
                  testKltMatrixOrder( true, false ) && testKltMatrixOrder( true, true ) &&
                  testReducedKltGroups( false ) && testReducedKltGroups( true ) &&
                  testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&

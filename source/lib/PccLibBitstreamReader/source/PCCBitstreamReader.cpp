@@ -3115,6 +3115,8 @@ void PCCBitstreamReader::gsDequantization( PCCBitstream &bitstream, GsDequantiza
                                                        gsd.getQuantRegionTransitionPoint( i, c, m - 1 ) + value );
 
                 } else {
+                  gsd.setQuantRegionTransitionPointDelta(
+                      i, c, m, gsd.getQuantRegionTransitionPointDelta( 0, 0, m ) );
                   gsd.setQuantRegionTransitionPoint( i, c, m, gsd.getQuantRegionTransitionPoint( 0, 0, m ) );
                 }
               }
