@@ -105,7 +105,7 @@ bool PCCGSConformance::deriveProfileCodecGroupIdc( PCCCodecId                   
 bool PCCGSConformance::aggregateFrameMetrics( const std::vector<PCCGSFrameMetrics> &frames,
                                               uint64_t                              frameRate,
                                               PCCGSLevelMetrics                    &metrics ) {
-  if ( frames.empty() || frameRate == 0 ) { return false; }
+  if ( frames.empty() || frameRate == 0 || frames.size() > frameRate ) { return false; }
 
   metrics                    = {};
   uint64_t   gsPointCount    = 0;
@@ -127,17 +127,10 @@ bool PCCGSConformance::aggregateFrameMetrics( const std::vector<PCCGSFrameMetric
     videoBytes                    = addSaturated( videoBytes, frame.videoBytes );
   }
 
-  const long double multiplier = static_cast<long double>( frameRate ) / frames.size();
-  const auto        scaleRate  = [&]( uint64_t value ) {
-    const long double rate = static_cast<long double>( value ) * multiplier;
-    return rate >= static_cast<long double>( std::numeric_limits<uint64_t>::max() )
-               ? std::numeric_limits<uint64_t>::max()
-               : static_cast<uint64_t>( std::ceil( rate ) );
-  };
-  metrics.maxGSPerSecond          = scaleRate( gsPointCount );
-  metrics.maxRawPatchesPerSecond  = scaleRate( rawPatchCount );
-  metrics.aggregateLumaSampleRate = scaleRate( lumaSampleCount );
-  const long double bitrateKbps   = static_cast<long double>( videoBytes ) * 8.0L * multiplier / 1000.0L;
+  metrics.maxGSPerSecond          = gsPointCount;
+  metrics.maxRawPatchesPerSecond  = rawPatchCount;
+  metrics.aggregateLumaSampleRate = lumaSampleCount;
+  const long double bitrateKbps   = static_cast<long double>( videoBytes ) * 8.0L / 1000.0L;
   metrics.aggregateBitrateKbps    = bitrateKbps >= static_cast<long double>( std::numeric_limits<uint64_t>::max() )
                                         ? std::numeric_limits<uint64_t>::max()
                                         : static_cast<uint64_t>( std::ceil( bitrateKbps ) );
@@ -301,7 +294,7 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   const size_t attributeCount     = attributeInfo.getAttributeCount();
   size_t attributeDimension = 0;
   for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
-    attributeDimension = std::max( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
+    attributeDimension = std::max<size_t>( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
   }
   std::vector<uint8_t> atlasData;
   for ( size_t patchIndex = 0; patchIndex < atlasPatchParams.size(); ++patchIndex ) {

@@ -49,13 +49,6 @@ uint64_t maxOneSecondRate( const std::vector<uint64_t> &frameValues, uint64_t fr
   uint64_t     windowSum  = 0;
   for ( size_t idx = 0; idx < windowSize; ++idx ) { windowSum = addSaturated( windowSum, frameValues[idx] ); }
 
-  if ( frameValues.size() < frameRate ) {
-    const long double rate = static_cast<long double>( windowSum ) * frameRate / frameValues.size();
-    return rate >= static_cast<long double>( std::numeric_limits<uint64_t>::max() )
-               ? std::numeric_limits<uint64_t>::max()
-               : static_cast<uint64_t>( std::ceil( rate ) );
-  }
-
   uint64_t maxRate = windowSum;
   for ( size_t idx = windowSize; idx < frameValues.size(); ++idx ) {
     windowSum -= frameValues[idx - windowSize];
@@ -295,16 +288,12 @@ void PCCConformance::checkGsLevelLimits( uint8_t levelIdc, double aR, KeyValMaps
     }
   };
 
-  std::map<size_t, uint64_t> gsValuesByFrame;
-  size_t                     currentFrameIndex    = 0;
-  bool                       hasCurrentFrameIndex = false;
-  const char                *perFrameMetric       = atlasFlag ? "AtlasTotalNumRawPatches" : "NumRawPoints";
+  std::vector<uint64_t> gsValues;
+  bool                  hasCurrentFrameIndex = false;
+  const char           *perFrameMetric       = atlasFlag ? "AtlasTotalNumRawPatches" : "NumRawPoints";
   for ( const auto &record : key_val_map ) {
     const auto frameIndexEntry = record.find( "AtlasFrameIndex" );
-    if ( frameIndexEntry != record.end() ) {
-      convertString( frameIndexEntry->second, currentFrameIndex );
-      hasCurrentFrameIndex = true;
-    }
+    if ( frameIndexEntry != record.end() ) { hasCurrentFrameIndex = true; }
     for ( const auto &entry : record ) {
       if ( entry.first == "AtlasFrameIndex" ) { continue; }
       size_t value = 0;
@@ -322,14 +311,11 @@ void PCCConformance::checkGsLevelLimits( uint8_t levelIdc, double aR, KeyValMaps
       }
       if ( entry.first == perFrameMetric && hasCurrentFrameIndex ) {
         convertString( entry.second, value );
-        gsValuesByFrame[currentFrameIndex] = value;
+        gsValues.push_back( value );
         if ( !atlasFlag ) { checkGsMetric( entry.first, value, GSLevelTable[levelIdx][MaxGSSize] ); }
       }
     }
   }
-  std::vector<uint64_t> gsValues;
-  gsValues.reserve( gsValuesByFrame.size() );
-  for ( const auto &frameValue : gsValuesByFrame ) { gsValues.push_back( frameValue.second ); }
   if ( !gsValues.empty() ) {
     const auto limitIndex = atlasFlag ? MaxGSRawPatchesPerSec : MaxGSPerSec;
     checkGsMetric( atlasFlag ? "AtlasTotalNumRawPatchesPerSecond" : "NumRawPointsPerSecond",
@@ -369,8 +355,8 @@ void PCCConformance::checkGsPictureLevelLimits( uint8_t           levelIdc,
     }
   };
 
-  uint64_t maxPictureSize           = 0;
-  uint64_t totalLumaSamplesPerFrame = 0;
+  uint64_t              maxPictureSize = 0;
+  std::vector<uint64_t> pictureSizes;
   for ( const auto &record : pictureRecords ) {
     const auto widthEntry  = record.find( "Width" );
     const auto heightEntry = record.find( "Height" );
@@ -381,19 +367,32 @@ void PCCConformance::checkGsPictureLevelLimits( uint8_t           levelIdc,
     convertString( heightEntry->second, height );
     const uint64_t pictureSize = static_cast<uint64_t>( width ) * height;
     maxPictureSize             = std::max( maxPictureSize, pictureSize );
-    totalLumaSamplesPerFrame   = pictureSize > std::numeric_limits<uint64_t>::max() - totalLumaSamplesPerFrame
-                                     ? std::numeric_limits<uint64_t>::max()
-                                     : totalLumaSamplesPerFrame + pictureSize;
+    pictureSizes.push_back( pictureSize );
   }
   if ( maxPictureSize == 0 ) {
     cout << "  Picture dimensions unavailable in picture log." << endl;
     levelLimitTestsMatch_ = false;
   } else {
-    // Picture logs report dimensions once per video stream; each stream contributes one picture per atlas frame.
-    const std::vector<uint64_t> lumaSamplesPerFrame{ totalLumaSamplesPerFrame };
     checkGsMetric( "MaxPictureSize", maxPictureSize, GSLevelTable[levelIdx][MaxGSPictureSize] );
-    checkGsMetric( "AggregateLumaSampleRate", maxOneSecondRate( lumaSamplesPerFrame, frameRate ),
-                   GSLevelTable[levelIdx][MaxGSAggregateLumaSr] );
+    size_t frameCount = 0;
+    for ( const auto &record : atlasRecords ) {
+      if ( record.find( "AtlasFrameIndex" ) != record.end() ) { ++frameCount; }
+    }
+    if ( frameCount == 0 || pictureSizes.size() % frameCount != 0 ) {
+      cout << "  Cannot group picture dimensions by atlas frame." << endl;
+      levelLimitTestsMatch_ = false;
+    } else {
+      const size_t          picturesPerFrame = pictureSizes.size() / frameCount;
+      std::vector<uint64_t> lumaSamplesPerFrame( frameCount, 0 );
+      for ( size_t idx = 0; idx < pictureSizes.size(); ++idx ) {
+        auto &total = lumaSamplesPerFrame[idx / picturesPerFrame];
+        total = pictureSizes[idx] > std::numeric_limits<uint64_t>::max() - total
+                    ? std::numeric_limits<uint64_t>::max()
+                    : total + pictureSizes[idx];
+      }
+      checkGsMetric( "AggregateLumaSampleRate", maxOneSecondRate( lumaSamplesPerFrame, frameRate ),
+                     GSLevelTable[levelIdx][MaxGSAggregateLumaSr] );
+    }
   }
   if ( bitrateAvailable ) {
     const size_t bitrateLimitIndex = tierFlag ? MaxGSAggregateBitRateTier1 : MaxGSAggregateBitRateTier0;

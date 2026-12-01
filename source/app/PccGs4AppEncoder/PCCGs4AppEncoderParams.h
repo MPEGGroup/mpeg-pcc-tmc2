@@ -499,7 +499,7 @@ bool parseParameters( int                           argc,
     ( "levelIdc",
       encoderParams.levelIdc_,
       encoderParams.levelIdc_,
-      "V3C level IDC (0: select automatically, default: 180)" )
+      "V3C level IDC (0: select automatically; level 8.5 is used with a warning if no requested level fits)" )
     ( "ptlPriorityOrderEnableFlag",
       encoderParams.ptlPriorityOrderEnableFlag_,
       encoderParams.ptlPriorityOrderEnableFlag_,

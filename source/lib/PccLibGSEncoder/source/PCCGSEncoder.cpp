@@ -173,11 +173,9 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
 
   uint8_t frameLevelIdc = 0;
   bool    frameTierFlag = false;
+  bool    levelFits     = true;
   if ( params.levelIdc_ == 0 ) {
-    if ( !PCCGSConformance::selectLevelIdc( levelMetrics, params.tierFlag_, frameLevelIdc, frameTierFlag ) ) {
-      std::cerr << "No FDIS D20 GS level/tier satisfies the measured one-second window." << std::endl;
-      return -1;
-    }
+    levelFits = PCCGSConformance::selectLevelIdc( levelMetrics, params.tierFlag_, frameLevelIdc, frameTierFlag );
   } else {
     frameLevelIdc = static_cast<uint8_t>( params.levelIdc_ );
     if ( params.tierFlag_ == 2 ) {
@@ -186,17 +184,31 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
       } else if ( PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, true ) ) {
         frameTierFlag = true;
       } else {
-        std::cerr << "GS content exceeds the explicitly requested level_idc " << static_cast<size_t>( frameLevelIdc )
-                  << " at both tiers." << std::endl;
-        return -1;
+        levelFits = false;
       }
     } else {
       frameTierFlag = params.tierFlag_ == 1;
-      if ( !PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, frameTierFlag ) ) {
-        std::cerr << "GS content exceeds the explicitly requested level_idc/tier_flag." << std::endl;
-        return -1;
-      }
+      levelFits = PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, frameTierFlag );
     }
+  }
+
+  if ( !levelFits ) {
+    if ( requiredLevelIdc_ != 255 ) {
+      std::cerr << "WARNING: No requested GS level/tier satisfies the measured one-second window"
+                << " (splats/frame=" << levelMetrics.maxGSSize
+                << ", splats/window=" << levelMetrics.maxGSPerSecond
+                << ", raw patches/window=" << levelMetrics.maxRawPatchesPerSecond
+                << ", max picture samples=" << levelMetrics.maxPictureSize
+                << ", luma samples/window=" << levelMetrics.aggregateLumaSampleRate
+                << ", video kbit/window=" << levelMetrics.aggregateBitrateKbps
+                << ", maps=" << levelMetrics.mapCount << ", attributes=" << levelMetrics.attributeCount
+                << ", max attribute dimensions=" << levelMetrics.maxAttributeDimension << ").\n"
+                << "Continuing with level_idc=255 (level 8.5). This does not indicate GS profile conformance; "
+                   "D20 permits level 8.5 only for GS Still."
+                << std::endl;
+    }
+    frameLevelIdc = 255;
+    frameTierFlag = params.tierFlag_ == 1;
   }
 
   requiredLevelIdc_ = std::max( requiredLevelIdc_, frameLevelIdc );

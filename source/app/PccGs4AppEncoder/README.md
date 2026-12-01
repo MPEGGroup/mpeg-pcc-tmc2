@@ -15,6 +15,19 @@ The encoder processes floating-point Gaussian Splatting point clouds (`PCCPointS
 - Configurable video encoder settings for geometry and attributes
 - Debug output support for adapted point clouds and configuration files
 
+## GS level selection
+
+The encoder selects a GS level automatically by default (`levelIdc=0`), using
+one-second windows with an assumed frame rate of 30 fps. A partial window is
+counted as encoded, without repeating frames. `tierFlag` selects tier 0, tier 1,
+or automatic tier selection (0, 1, or 2).
+
+If no level fits the requested tier or an explicitly requested level is
+exceeded, encoding continues with a warning and `level_idc=255` (level 8.5).
+This is not an undefined level and does not establish GS profile conformance:
+D20 permits level 8.5 only for GS Still streams. Inspect the warning's measured
+limits before using the bitstream for conformance testing.
+
 ## Complete Encoding Pipeline
 
 The encoding process consists of two main stages:

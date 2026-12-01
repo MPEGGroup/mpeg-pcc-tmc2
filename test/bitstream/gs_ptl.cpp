@@ -103,12 +103,22 @@ int main() {
   PCCGSLevelMetrics aggregate;
   require( PCCGSConformance::aggregateFrameMetrics( frames, 30, aggregate ) );
   require( aggregate.maxGSSize == 4 );
-  require( aggregate.maxGSPerSecond == 90 );
-  require( aggregate.maxRawPatchesPerSecond == 45 );
+  require( aggregate.maxGSPerSecond == 6 );
+  require( aggregate.maxRawPatchesPerSecond == 3 );
   require( aggregate.maxPictureSize == 200 );
-  require( aggregate.aggregateLumaSampleRate == 12000 );
-  require( aggregate.aggregateBitrateKbps == 360 );
+  require( aggregate.aggregateLumaSampleRate == 800 );
+  require( aggregate.aggregateBitrateKbps == 24 );
   require( aggregate.mapCount == 1 && aggregate.attributeCount == 2 && aggregate.maxAttributeDimension == 3 );
+  frames.resize( 1 );
+  require( PCCGSConformance::aggregateFrameMetrics( frames, 30, aggregate ) );
+  require( aggregate.maxGSPerSecond == 2 && aggregate.maxRawPatchesPerSecond == 1 );
+  require( aggregate.aggregateLumaSampleRate == 300 && aggregate.aggregateBitrateKbps == 8 );
+  frames.resize( 30, frames[0] );
+  require( PCCGSConformance::aggregateFrameMetrics( frames, 30, aggregate ) );
+  require( aggregate.maxGSPerSecond == 60 && aggregate.maxRawPatchesPerSecond == 30 );
+  require( aggregate.aggregateLumaSampleRate == 9000 && aggregate.aggregateBitrateKbps == 240 );
+  frames.push_back( frames[0] );
+  require( !PCCGSConformance::aggregateFrameMetrics( frames, 30, aggregate ) );
   require( !PCCGSConformance::aggregateFrameMetrics( {}, 30, aggregate ) );
 
 #ifdef USE_HMLIB_VIDEO_CODEC
