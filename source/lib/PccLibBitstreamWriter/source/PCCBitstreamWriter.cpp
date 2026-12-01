@@ -3050,7 +3050,7 @@ void PCCBitstreamWriter::gsShProperty( PCCBitstream                 &bitstream,
 // H.8.3.6.3.7	Gaussian splat spherical harmonics transform syntax
 void PCCBitstreamWriter::gs2DTransform( PCCBitstream                       &bitstream,
                                         Gs2DTransform                      &gs2DTransform,
-                                        const GsSphericalHarmonicsProperty &gshp,
+                                        const GsSphericalHarmonicsProperty &,
                                         uint32_t                            numShCoeffs ) {
   TRACE_BITSTREAM_IN( "%s", __func__ );
   uint32_t numBits = static_cast<uint32_t>( ceilLog2( numShCoeffs + 1 ) );
@@ -3087,12 +3087,6 @@ void PCCBitstreamWriter::gs2DTransform( PCCBitstream                       &bits
       for ( int m = 0; m < (int)fullSize; m++ ) {
         if ( !isDcGroup ) { WRITE_FLOAT( gs2DTransform.getKltStdDev( i, m ) ); }
         WRITE_FLOAT( gs2DTransform.getKltMean( i, m ) );
-      }
-      if ( gs2DTransform.getDimensionReductionEnableFlag() && gshp.getShExplicitMappingFlag() != 1 ) {
-        uint32_t groupSize = gs2DTransform.getRowTrSizeMinus1( i ) + 1;
-        uint32_t bitWidth  = (uint32_t)std::ceil( std::log2( (double)( groupSize * 3 ) ) );
-        if ( bitWidth < 1 ) bitWidth = 1;
-        WRITE_CODE( gs2DTransform.getNumOfRetainComponentsMinus1( i ), bitWidth );
       }
     } else {
       WRITE_CODE( gs2DTransform.getTrRowType( i ), 3 );

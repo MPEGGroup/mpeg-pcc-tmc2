@@ -3167,7 +3167,7 @@ void PCCBitstreamReader::gsShProperty( PCCBitstream                 &bitstream,
 // H.8.3.6.3.7	Gaussian splat spherical harmonics transform syntax
 void PCCBitstreamReader::gs2DTransform( PCCBitstream                       &bitstream,
                                         Gs2DTransform                      &gs2DTransform,
-                                        const GsSphericalHarmonicsProperty &gshp,
+                                        const GsSphericalHarmonicsProperty &,
                                         uint32_t                            numShCoeffs ) {
   int   value;
   float valueFlt;
@@ -3220,13 +3220,6 @@ void PCCBitstreamReader::gs2DTransform( PCCBitstream                       &bits
         }
         READ_FLOAT_DESC( valueFlt, "KltMean" );
         gs2DTransform.setKltMean( i, m, valueFlt );
-      }
-      if ( gs2DTransform.getDimensionReductionEnableFlag() && gshp.getShExplicitMappingFlag() != 1 ) {
-        uint32_t groupSize = gs2DTransform.getRowTrSizeMinus1( i ) + 1;
-        uint32_t bitWidth  = (uint32_t)std::ceil( std::log2( (double)( groupSize * 3 ) ) );
-        if ( bitWidth < 1 ) bitWidth = 1;
-        READ_CODE_DESC( value, bitWidth, "NumOfRetainComponentsMinus1" );
-        gs2DTransform.setNumOfRetainComponentsMinus1( i, value );
       }
     } else {
       READ_CODE_DESC( value, 3, "TrRowType" );
