@@ -2217,6 +2217,8 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
     // Sanity check if raw pacthes are enabled
     if ( asps.getRawPatchEnabledFlag() ) {
       PCCAdaptationParameters adaptationParams;
+      adaptationParams.enableShQuantization_          = false;
+      adaptationParams.shExplicitMappingFlag_         = false;
       auto                   &aaps                    = context.getAtlasAdaptationParameterSet( aapsId );
       auto                   &ext                     = aaps.getAapsVpccGsExtension();
       bool                    addAdaptationParameters = false;
@@ -2364,99 +2366,78 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
           uint32_t totalCoded                         = shProp.getTotalCodedComponentsMinus1() + 1;
           adaptationParams.shTotalRetainedComponents_ = static_cast<int>( totalCoded );
         }
+      }
+      if ( ext.getTransform2DPresentFlag() ) {
+        addAdaptationParameters                      = true;
+        adaptationParams.gsdTransform2dPresentFlag_  = true;
+        auto &tr2d                                   = ext.getGs2DTransform();
+        adaptationParams.enableShDimensionReduction_ = tr2d.getDimensionReductionEnableFlag();
+        int numGroups                                = tr2d.getTrRowNumGroups();
+        for ( int i = 0; i < numGroups; ++i ) {
+          int              size = tr2d.getRowTrSizeMinus1( i ) + 1;
+          std::vector<int> group( size );
+          for ( int j = 0; j < size; ++j ) { group[j] = tr2d.getTrRowGroupIdx( i, j ); }
+          adaptationParams.shTrGrpRow_.push_back( group );
+          adaptationParams.shKltFlag_.push_back( tr2d.getKltFlag( i ) );
+          adaptationParams.shTrTypeRow_.push_back( tr2d.getTrRowType( i ) );
 
-        if ( ext.getPredEnableFlag() ) {
-          adaptationParams.shPredictionEnabled_ = true;
-          auto &pred                            = ext.getGsPrediction();
-          int   numComp                         = pred.getShNumComponents();
-          adaptationParams.shPredictionEntries_.resize( numComp );
-          for ( int i = 0; i < numComp; i++ ) {
-            auto &entry         = adaptationParams.shPredictionEntries_[i];
-            entry.usePrediction = pred.getUsePredictionFlag( i );
-            if ( entry.usePrediction ) {
-              entry.numPredSrcMinus1 = pred.getNumPredSrcMinus1( i );
-              entry.predSrcIdx.resize( entry.numPredSrcMinus1 + 1 );
-              entry.predCoeff.resize( entry.numPredSrcMinus1 + 1 );
-              for ( int j = 0; j <= entry.numPredSrcMinus1; j++ ) {
-                entry.predSrcIdx[j] = pred.getPredSrcIdx( i, j );
-                entry.predCoeff[j]  = pred.getPredCoeff( i, j );
-              }
+          int full = 3 * size;
+          if ( tr2d.getKltFlag( i ) ) {
+            int kltSize = full;
+            if ( adaptationParams.enableShDimensionReduction_ ) {
+              // Signaled per-group retain count (all mapping modes, F6).
+              int retain = tr2d.getNumOfRetainComponentsMinus1( i ) + 1;
+              if ( retain > 0 && retain <= full ) { kltSize = retain; }
             }
+            PCCAdaptationParameters::PCCKltParameters klt;
+            // Read compact kltSize x FullSize KLT matrix + full-size mean/stdDev.
+            klt.eigvec.resize( full, std::vector<double>( full, 0.0 ) );
+            klt.mean.resize( full );
+            klt.sigma.resize( full );
+            for ( int m = 0; m < kltSize; m++ ) {
+              for ( int n = 0; n < full; n++ ) { klt.eigvec[m][n] = tr2d.getKltCoeff( i, m, n ); }
+            }
+            for ( int m = 0; m < full; m++ ) {
+              klt.sigma[m] = tr2d.getKltStdDev( i, m );
+              klt.mean[m]  = tr2d.getKltMean( i, m );
+            }
+            adaptationParams.shKltParams_.push_back( klt );
+            // Populate per-group retain count for dimension reduction (all modes)
+            if ( adaptationParams.enableShDimensionReduction_ ) {
+              adaptationParams.shNumRetainComponents_.push_back( kltSize );
+            }
+          } else if ( adaptationParams.enableShDimensionReduction_ ) {
+            // Non-KLT groups have all components retained by default
+            adaptationParams.shNumRetainComponents_.push_back( full );
           }
         }
+        for ( int i = 0; i < kMaxShCoefficientCount; ++i ) {
+          adaptationParams.shTrTypeCol_.push_back( tr2d.getTrColType( i ) );
+        }
 
-        if ( ext.getTransform2DPresentFlag() ) {
-          addAdaptationParameters                      = true;
-          adaptationParams.gsdTransform2dPresentFlag_  = true;
-          auto &tr2d                                   = ext.getGs2DTransform();
-          adaptationParams.enableShDimensionReduction_ = tr2d.getDimensionReductionEnableFlag();
-          int numGroups                                = tr2d.getTrRowNumGroups();
-          for ( int i = 0; i < numGroups; ++i ) {
-            int              size = tr2d.getRowTrSizeMinus1( i ) + 1;
-            std::vector<int> group( size );
-            for ( int j = 0; j < size; ++j ) { group[j] = tr2d.getTrRowGroupIdx( i, j ); }
-            adaptationParams.shTrGrpRow_.push_back( group );
-            adaptationParams.shKltFlag_.push_back( tr2d.getKltFlag( i ) );
-            adaptationParams.shTrTypeRow_.push_back( tr2d.getTrRowType( i ) );
+        // Load dimension reduction parameters (Mode 3 only; Mode 4 uses remapping table)
+        if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 0 ) {
+          int totalRetained = 0;
+          for ( int retain : adaptationParams.shNumRetainComponents_ ) { totalRetained += retain; }
+          adaptationParams.shTotalRetainedComponents_ = std::max( 1, totalRetained );
+        }
 
-            int full = 3 * size;
-            if ( tr2d.getKltFlag( i ) ) {
-              int kltSize = full;
-              if ( adaptationParams.enableShDimensionReduction_ ) {
-                // Signaled per-group retain count (all mapping modes, F6).
-                int retain = tr2d.getNumOfRetainComponentsMinus1( i ) + 1;
-                if ( retain > 0 && retain <= full ) { kltSize = retain; }
-              }
-              PCCAdaptationParameters::PCCKltParameters klt;
-              // Read compact kltSize x FullSize KLT matrix + full-size mean/stdDev.
-              klt.eigvec.resize( full, std::vector<double>( full, 0.0 ) );
-              klt.mean.resize( full );
-              klt.sigma.resize( full );
-              for ( int m = 0; m < kltSize; m++ ) {
-                for ( int n = 0; n < full; n++ ) { klt.eigvec[m][n] = tr2d.getKltCoeff( i, m, n ); }
-              }
-              for ( int m = 0; m < full; m++ ) {
-                klt.sigma[m] = tr2d.getKltStdDev( i, m );
-                klt.mean[m]  = tr2d.getKltMean( i, m );
-              }
-              adaptationParams.shKltParams_.push_back( klt );
-              // Populate per-group retain count for dimension reduction (all modes)
-              if ( adaptationParams.enableShDimensionReduction_ ) {
-                adaptationParams.shNumRetainComponents_.push_back( kltSize );
-              }
-            } else if ( adaptationParams.enableShDimensionReduction_ ) {
-              // Non-KLT groups have all components retained by default
-              adaptationParams.shNumRetainComponents_.push_back( full );
+        if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 1 ) {
+          for ( size_t gi = 0; gi < adaptationParams.shTrGrpRow_.size(); ++gi ) {
+            if ( adaptationParams.shKltFlag_[gi] != 1 ) continue;
+            std::vector<bool> inGroup( kMaxShCoefficientCount, false );
+            for ( int b : adaptationParams.shTrGrpRow_[gi] ) {
+              if ( b >= 0 && b < kMaxShCoefficientCount ) inGroup[b] = true;
             }
-          }
-          for ( int i = 0; i < kMaxShCoefficientCount; ++i ) {
-            adaptationParams.shTrTypeCol_.push_back( tr2d.getTrColType( i ) );
-          }
-
-          // Load dimension reduction parameters (Mode 3 only; Mode 4 uses remapping table)
-          if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 0 ) {
-            int totalRetained = 0;
-            for ( int retain : adaptationParams.shNumRetainComponents_ ) { totalRetained += retain; }
-            adaptationParams.shTotalRetainedComponents_ = std::max( 1, totalRetained );
-          }
-
-          if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 1 ) {
-            for ( size_t gi = 0; gi < adaptationParams.shTrGrpRow_.size(); ++gi ) {
-              if ( adaptationParams.shKltFlag_[gi] != 1 ) continue;
-              std::vector<bool> inGroup( kMaxShCoefficientCount, false );
-              for ( int b : adaptationParams.shTrGrpRow_[gi] ) {
-                if ( b >= 0 && b < kMaxShCoefficientCount ) inGroup[b] = true;
-              }
-              int tableCount = 0;
-              for ( int m = 0; m < adaptationParams.shTotalRetainedComponents_; ++m ) {
-                int band = adaptationParams.shMappingTable_[m] / 3;
-                if ( band >= 0 && band < kMaxShCoefficientCount && inGroup[band] ) tableCount++;
-              }
-              if ( tableCount != adaptationParams.shNumRetainComponents_[gi] ) {
-                std::cerr << "WARNING (dimRed mode 2 conformance): group " << gi
-                          << " signaled retain=" << adaptationParams.shNumRetainComponents_[gi]
-                          << " but mapping table has " << tableCount << " entries in its bands\n";
-              }
+            int tableCount = 0;
+            for ( int m = 0; m < adaptationParams.shTotalRetainedComponents_; ++m ) {
+              int band = adaptationParams.shMappingTable_[m] / 3;
+              if ( band >= 0 && band < kMaxShCoefficientCount && inGroup[band] ) tableCount++;
+            }
+            if ( tableCount != adaptationParams.shNumRetainComponents_[gi] ) {
+              std::cerr << "WARNING (dimRed mode 2 conformance): group " << gi
+                        << " signaled retain=" << adaptationParams.shNumRetainComponents_[gi]
+                        << " but mapping table has " << tableCount << " entries in its bands\n";
             }
           }
         }

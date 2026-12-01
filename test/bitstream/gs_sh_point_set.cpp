@@ -34,8 +34,11 @@
 #include "PCCHighLevelSyntax.h"
 #include "PCCDecoderParameters.h"
 #include "PCCCodec.h"
+#include "PCCContext.h"
+#include "PCCGroupOfFrames.h"
 #include "PCCPatch.h"
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -188,12 +191,215 @@ static bool testPartialPrediction() {
                 "SH prediction did not support a partial coefficient count" );
 }
 
+static bool testInverseShFlags( bool dequantize, bool mapping, bool predict, bool transform ) {
+  PCCPointSet3 input;
+  input.addSphericalHarmonics();
+  input.resize( 1 );
+  input.setSphericalHarmonicsCount( 2 );
+  for ( size_t i = 0; i < 6; ++i ) input.getSphericalHarmonic( 0 )[i / 3][i % 3] = i + 2;
+
+  PCCAdaptationParameters params;
+  params.enablePositionQuantization_ = false;
+  params.enableShQuantization_ = dequantize;
+  params.enableAdaptiveShQuantization_ = false;
+  params.shCoefficientCount_ = 2;
+  params.shBitDepth_ = 8;
+  params.shExplicitMappingFlag_ = mapping;
+  params.shTotalRetainedComponents_ = 6;
+  params.shMappingTable_.fill( 0 );
+  for ( int i = 0; i < 6; ++i ) params.shMappingTable_[i] = i;
+  std::swap( params.shMappingTable_[3], params.shMappingTable_[4] );
+  for ( size_t i = 0; i < 2; ++i ) {
+    params.computedShMin_[i].fill( 0 );
+    params.computedShMax_[i].fill( 255 );
+  }
+  params.shConvertToYUV_ = false;
+  params.gsdTransform2dPresentFlag_ = transform;
+  params.shTrTypeCol_ = { 4, 0 };
+  params.shPredictionEnabled_ = predict;
+  params.shPredictionEntries_.resize( 6 );
+  params.shPredictionEntries_[1].usePrediction = true;
+  params.shPredictionEntries_[1].predSrcIdx = { 0 };
+  params.shPredictionEntries_[1].predCoeff = { 2.0 };
+
+  PCCPointSetGS output;
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.inverseAdapt( input, output, params ) && output.getSphericalHarmonicsCount() == 2,
+               "Inverse SH adaptation failed" ) )
+    return false;
+  float expected[6] = { 2, predict ? 7.0f : 3.0f, 4, mapping ? 6.0f : 5.0f, mapping ? 5.0f : 6.0f, 7 };
+  if ( transform ) {
+    float y = expected[0], u = expected[1], v = expected[2];
+    expected[0] = y + u - v;
+    expected[1] = y + v;
+    expected[2] = y - u - v;
+  }
+  for ( size_t i = 0; i < 6; ++i ) {
+    if ( !check( std::fabs( output.getSphericalHarmonic( 0 )[i / 3][i % 3] - expected[i] ) < 0.0001f,
+                 "Inverse SH flag combination produced the wrong value" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testInverseDimensionReduction( bool dequantize ) {
+  PCCPointSet3 input;
+  input.addSphericalHarmonics();
+  input.resize( 1 );
+  input.setSphericalHarmonicsCount( 1 );
+  input.getSphericalHarmonic( 0 )[0][0] = 2;
+  input.getSphericalHarmonic( 0 )[0][1] = 3;
+  input.getSphericalHarmonic( 0 )[0][2] = 200;
+
+  PCCAdaptationParameters params;
+  params.enablePositionQuantization_ = false;
+  params.enableShQuantization_ = dequantize;
+  params.enableAdaptiveShQuantization_ = false;
+  params.shBitDepth_ = 8;
+  params.shCoefficientCount_ = 1;
+  params.computedShMin_[0].fill( 0 );
+  params.computedShMax_[0].fill( 255 );
+  params.shExplicitMappingFlag_ = false;
+  params.gsdTransform2dPresentFlag_ = true;
+  params.enableShDimensionReduction_ = true;
+  params.shTrGrpRow_ = { { 0 } };
+  params.shKltFlag_ = { 1 };
+  params.shTrTypeRow_ = { 0 };
+  params.shTrTypeCol_ = { 0 };
+  params.shNumRetainComponents_ = { 2 };
+  PCCAdaptationParameters::PCCKltParameters klt;
+  klt.eigvec = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+  klt.mean = { 0, 0, 0 };
+  klt.sigma = { 1, 1, 1 };
+  params.shKltParams_ = { klt };
+
+  PCCPointSetGS output;
+  PCCAdaptation adaptation;
+  return check( adaptation.inverseAdapt( input, output, params ) &&
+                    std::fabs( output.getSphericalHarmonic( 0 )[0][0] - 2 ) < 0.0001f &&
+                    std::fabs( output.getSphericalHarmonic( 0 )[0][1] - 3 ) < 0.0001f &&
+                    output.getSphericalHarmonic( 0 )[0][2] == 0,
+                "Dimension-reduced SH reconstruction depended on dequantization" );
+}
+
+static bool testDefaultMappingWithoutDequantization() {
+  PCCPointSet3 input;
+  input.addSphericalHarmonics();
+  input.resize( 1 );
+  input.setSphericalHarmonicsCount( 2 );
+  for ( size_t i = 0; i < 6; ++i ) input.getSphericalHarmonic( 0 )[i / 3][i % 3] = i + 1;
+  PCCAdaptationParameters params;
+  params.enablePositionQuantization_ = false;
+  params.enableShQuantization_ = false;
+  params.enableAdaptiveShQuantization_ = false;
+  params.shConvertToYUV_ = false;
+  params.shCoefficientCount_ = 2;
+  PCCPointSetGS output;
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.inverseAdapt( input, output, params ), "Default SH mapping failed" ) ) return false;
+  for ( size_t i = 0; i < 6; ++i ) {
+    if ( !check( output.getSphericalHarmonic( 0 )[i / 3][i % 3] == i + 1, "Default SH mapping was not identity" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool shDequantPresent, bool transform ) {
+  PCCContext context;
+  context.resizeAtlas( 1 );
+  context.setAtlasIndex( 0 );
+  context.getAtlas( 0 ).resize( 1 );
+  context.getFrame( 0 ).setNumTilesInAtlasFrame( 0 );
+  context.allocateAtlasHLS( 1 );
+  auto &vps = context.addV3CParameterSet( 0 );
+  context.setActiveVpsId( 0 );
+  vps.allocateAtlas();
+  vps.getAttributeInformation( 0 ).setAttributeCount( 0 );
+  auto &asps = context.addAtlasSequenceParameterSet( 0 );
+  asps.setRawPatchEnabledFlag( true );
+  asps.setGeometry3dBitdepthMinus1( 9 );
+  context.addAtlasFrameParameterSet( 0 ).setAtlasSequenceParameterSetId( 0 );
+  auto &ext = context.addAtlasAdaptationParameterSet( 0 ).getAapsVpccGsExtension();
+  ext.setShPropertyPresentFlag( mappingPresent );
+  if ( mappingPresent ) {
+    auto &property = ext.getGsShProperty();
+    property.setShExplicitMappingFlag( true );
+    property.setTotalCodedComponentsMinus1( 2 );
+    property.resizeShMappingTable( 3 );
+    for ( int i = 0; i < 3; ++i ) property.setShMappingTable( i, i );
+  }
+  ext.setDequantizationPresentFlag( dequantPresent );
+  auto &dequant = ext.getGsDequantization();
+  dequant.setShNumLvl( 1 );
+  dequant.setShNumChan( 0, 3 );
+  dequant.setDequantizationType( 0 );
+  dequant.setShPresentFlag( shDequantPresent );
+  for ( int i = 0; i < 3; ++i ) {
+    dequant.setMinSh( 0, i, 0 );
+    dequant.setMaxSh( 0, i, 1023 );
+  }
+  ext.setTransform2DPresentFlag( transform );
+  ext.getGs2DTransform().setTrColType( 0, 4 );
+  ext.setPredEnableFlag( true );
+  auto &prediction = ext.getGsPrediction();
+  prediction.setShNumComponents( 3 );
+  prediction.setUsePredictionFlag( 1, true );
+  prediction.setNumPredSrcMinus1( 1, 0 );
+  prediction.setPredSrcIdx( 1, 0, 0 );
+  prediction.setPredCoeff( 1, 0, 2.0f );
+  auto &header = context.addAtlasTileLayer( 0, 0 ).getHeader();
+  header.setAtlasAdaptationParameterSetId( 0 );
+  header.setAtlasFrameParameterSetId( 0 );
+
+  PCCDecoder decoder;
+  PCCGroupOfFrames frames;
+  if ( !check( decoder.ReconstructIdc3( context, frames, 0 ) == 0, "GS decoder setup failed" ) ) return false;
+  const auto &params = decoder.getAdaptationParams( 0 );
+  if ( !check( params.shExplicitMappingFlag_ == mappingPresent &&
+                   params.enableShQuantization_ == ( dequantPresent && shDequantPresent ) &&
+                   params.gsdTransform2dPresentFlag_ == transform &&
+                   ( !transform || params.shTrTypeCol_[0] == 4 ) && params.shPredictionEnabled_ &&
+                   params.shPredictionEntries_[1].predCoeff[0] == 2.0,
+               "Decoder did not load independent SH flags" ) )
+    return false;
+  PCCPointSet3 input;
+  input.addSphericalHarmonics();
+  input.resize( 1 );
+  input.setSphericalHarmonicsCount( 1 );
+  for ( size_t c = 0; c < 3; ++c ) input.getSphericalHarmonic( 0 )[0][c] = c + 2;
+  PCCPointSetGS output;
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.inverseAdapt( input, output, params ), "Decoder SH adaptation failed" ) ) return false;
+  const float expected[3] = { transform ? 5.0f : 6.55932f, transform ? 6.0f : -3.08495f,
+                              transform ? -9.0f : 16.22477f };
+  for ( size_t c = 0; c < 3; ++c ) {
+    if ( !check( std::fabs( output.getSphericalHarmonic( 0 )[0][c] - expected[c] ) < 0.0001f,
+                 "Decoder SH adaptation produced the wrong value" ) )
+      return false;
+  }
+  return true;
+}
+
 int main() {
   for ( size_t count : { 1u, 4u, 16u } ) {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
-  return testInvalidPointSet( 4 ) && testInvalidPointSet( 51 ) && testAdaptation() && testShDequantization() &&
-                 testPartialPrediction()
-             ? 0
-             : 1;
+  if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
+       !testPartialPrediction() )
+    return 1;
+  for ( bool dequant : { false, true } )
+    for ( bool mapping : { false, true } )
+      for ( bool prediction : { false, true } )
+        for ( bool transform : { false, true } )
+          if ( !testInverseShFlags( dequant, mapping, prediction, transform ) ) return 1;
+  if ( !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
+       !testDefaultMappingWithoutDequantization() )
+    return 1;
+  for ( bool mapping : { false, true } )
+    for ( bool transform : { false, true } )
+      for ( bool shDequant : { false, true } )
+        if ( !testDecoderShFlags( mapping, true, shDequant, transform ) ||
+             !testDecoderShFlags( mapping, false, shDequant, transform ) )
+          return 1;
+  return 0;
 }

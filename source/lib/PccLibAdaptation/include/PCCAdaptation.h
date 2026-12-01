@@ -348,6 +348,7 @@ struct PCCAdaptationParameters {
 
   // ==================== Constructor ====================
   PCCAdaptationParameters() {
+    for ( size_t i = 0; i < kMaxShComponentCount; ++i ) { shMappingTable_[i] = static_cast<int>( i ); }
     // Initialize SH limits to default [-4, 4]
     for ( size_t i = 0; i < kMaxShCoefficientCount; ++i ) {
       for ( size_t c = 0; c < 3; ++c ) {
@@ -394,7 +395,9 @@ class PCCAdaptation {
   bool adapt( const PCCPointSetGS &inputPointCloud, PCCPointSet3 &outputPointCloud, PCCAdaptationParameters &params );
 
   /**
-   * @brief Inverse adaptation - converts quantized int point cloud back to float.
+   * @brief Inverse adaptation - converts reconstructed int point cloud to float.
+   * SH values are dequantized only when enabled; otherwise their numeric values are preserved before prediction
+   * and inverse transform.
    *
    * @param inputPointCloud  Input point cloud with quantized int values (PCCPointSet3)
    * @param outputPointCloud Output point cloud with reconstructed float values (PCCPointSetGS)

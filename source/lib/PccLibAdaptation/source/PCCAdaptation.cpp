@@ -840,8 +840,7 @@ bool PCCAdaptation::inverseAdapt( const PCCPointSet3            &inputPointCloud
     if ( params.encodeLinearOpacity_ ) linearToLogitOpacity( const_cast<PCCPointSetGS &>( outputPointCloud ) );
   }
 
-  // Apply spherical harmonics dequantization
-  if ( params.enableShQuantization_ && inputPointCloud.hasSphericalHarmonics() ) {
+  if ( inputPointCloud.hasSphericalHarmonics() ) {
     bool isDimRed = params.gsdTransform2dPresentFlag_ && params.enableShDimensionReduction_;
 
     // Remove dimension reduction first
@@ -850,10 +849,22 @@ bool PCCAdaptation::inverseAdapt( const PCCPointSet3            &inputPointCloud
     }
     // Reorder from video packing order back to transform-domain layout
     if ( params.shExplicitMappingFlag_ == 1 ) {
-      reorderSphericalHarmonicsAdaptive( const_cast<PCCPointSet3 &>( inputPointCloud ), params, false );
+      if ( !reorderSphericalHarmonicsAdaptive( const_cast<PCCPointSet3 &>( inputPointCloud ), params, false ) )
+        return false;
     }
 
-    if ( !dequantizeSphericalHarmonics( inputPointCloud, outputPointCloud, params ) ) { return false; }
+    if ( params.enableShQuantization_ ) {
+      if ( !dequantizeSphericalHarmonics( inputPointCloud, outputPointCloud, params ) ) { return false; }
+    } else {
+      outputPointCloud.setSphericalHarmonicsCount( params.shCoefficientCount_ );
+      for ( size_t p = 0; p < pointCount; ++p ) {
+        const auto &inputSh  = inputPointCloud.getSphericalHarmonic( p );
+        auto       &outputSh = outputPointCloud.getSphericalHarmonic( p );
+        for ( size_t l = 0; l < params.shCoefficientCount_; ++l ) {
+          for ( size_t c = 0; c < 3; ++c ) { outputSh[l][c] = static_cast<float>( inputSh[l][c] ); }
+        }
+      }
+    }
     // After dequantization, zero out non-retained positions in float domain
     if ( isDimRed ) {
       if ( params.shExplicitMappingFlag_ == 1 ) {
@@ -891,11 +902,11 @@ bool PCCAdaptation::inverseAdapt( const PCCPointSet3            &inputPointCloud
         }
       }
     }
-    if ( params.shConvertToYUV_ || params.gsdTransform2dPresentFlag_ ) {
-      sphericalHarmonicsInvTransform( outputPointCloud, params );
+    if ( params.shConvertToYUV_ || params.gsdTransform2dPresentFlag_ || params.shPredictionEnabled_ ) {
+      if ( !sphericalHarmonicsInvTransform( outputPointCloud, params ) ) { return false; }
     }
     // Reorder interleaved->planar
-    reorderSphericalHarmonicsAC( outputPointCloud, false );
+    if ( !reorderSphericalHarmonicsAC( outputPointCloud, false ) ) { return false; }
 
     if ( params.enableAdaptiveShQuantization_ ) {
       outputPointCloud.getQuantizationGroupIds()            = inputPointCloud.getQuantizationGroupIds();
@@ -2066,6 +2077,8 @@ bool PCCAdaptation::sphericalHarmonicsInvTransform( PCCPointSetGS &pointCloud, c
   if ( params.gsdTransform2dPresentFlag_ ) { return sphericalHarmonicsInvTransform2D( pointCloud, params ); }
 
   if ( !pointCloud.hasSphericalHarmonics() ) return false;
+  if ( params.shPredictionEnabled_ && !sphericalHarmonicsInvLinearPrediction( pointCloud, params ) ) { return false; }
+  if ( !params.shConvertToYUV_ ) { return true; }
   const size_t pointCount  = pointCloud.getPointCount();
   const size_t shCoefCount = pointCloud.getSphericalHarmonicsCount();
 
@@ -2659,7 +2672,7 @@ bool PCCAdaptation::sphericalHarmonicsInvTransform2D( PCCPointSetGS             
 
   // Apply inverse linear prediction before inverse 2D transform
   if ( params.shPredictionEnabled_ && !params.shPredictionEntries_.empty() ) {
-    sphericalHarmonicsInvLinearPrediction( pointCloud, params );
+    if ( !sphericalHarmonicsInvLinearPrediction( pointCloud, params ) ) { return false; }
   }
 
   const double itr2x2[3][2][2] = {
