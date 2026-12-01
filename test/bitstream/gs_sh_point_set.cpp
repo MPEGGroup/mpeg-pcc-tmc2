@@ -304,6 +304,58 @@ static bool testDefaultMappingWithoutDequantization() {
   return true;
 }
 
+static bool testDefaultShTransform() {
+  const float forward[3][3] = { { 0.212600f, -0.114572f, 0.500000f },
+                                { 0.715200f, -0.385428f, -0.454153f },
+                                { 0.072200f, 0.500000f, -0.045847f } };
+  PCCPointSetGS cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 3 );
+  cloud.setSphericalHarmonicsCount( 1 );
+  for ( size_t p = 0; p < 3; ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) cloud.getSphericalHarmonic( p )[0][c] = p == c ? 1.0f : 0.0f;
+  }
+  PCCAdaptationParameters params;
+  params.shCoefficientCount_ = 1;
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.sphericalHarmonicsTransform( cloud, params ), "Default forward SH transform failed" ) )
+    return false;
+  for ( size_t p = 0; p < 3; ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      if ( !check( std::fabs( cloud.getSphericalHarmonic( p )[0][c] - forward[p][c] ) < 0.000001f,
+                   "Default forward SH transform is not BT.709" ) )
+        return false;
+    }
+  }
+  if ( !check( adaptation.sphericalHarmonicsInvTransform( cloud, params ), "Default inverse SH transform failed" ) )
+    return false;
+  for ( size_t p = 0; p < 3; ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      if ( !check( std::fabs( cloud.getSphericalHarmonic( p )[0][c] - ( p == c ? 1.0f : 0.0f ) ) < 0.00002f,
+                   "Default SH transform round trip failed" ) )
+        return false;
+    }
+  }
+
+  for ( int type : { -1, 1, 3 } ) {
+    cloud.getSphericalHarmonic( 0 )[0][0] = 2;
+    cloud.getSphericalHarmonic( 0 )[0][1] = 3;
+    cloud.getSphericalHarmonic( 0 )[0][2] = 4;
+    params.gsdTransform2dPresentFlag_ = type != -1;
+    params.shTrTypeCol_              = { type };
+    if ( !check( adaptation.sphericalHarmonicsInvTransform( cloud, params ), "Inverse SH transform failed" ) )
+      return false;
+    const float expected[3] = { type == 1 ? 7.608f : 8.2992f, type == 1 ? -1.876f : -0.43451f,
+                                type == 1 ? 7.316f : 7.56689f };
+    for ( size_t c = 0; c < 3; ++c ) {
+      if ( !check( std::fabs( cloud.getSphericalHarmonic( 0 )[0][c] - expected[c] ) < 0.00001f,
+                   "Inverse SH transform did not use the expected matrix" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
 static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool shDequantPresent, bool transform ) {
   PCCContext context;
   context.resizeAtlas( 1 );
@@ -370,8 +422,8 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
   PCCPointSetGS output;
   PCCAdaptation adaptation;
   if ( !check( adaptation.inverseAdapt( input, output, params ), "Decoder SH adaptation failed" ) ) return false;
-  const float expected[3] = { transform ? 5.0f : 6.55932f, transform ? 6.0f : -3.08495f,
-                              transform ? -9.0f : 16.22477f };
+  const float expected[3] = { transform ? 5.0f : 8.2992f, transform ? 6.0f : -1.18383f,
+                              transform ? -9.0f : 14.98941f };
   for ( size_t c = 0; c < 3; ++c ) {
     if ( !check( std::fabs( output.getSphericalHarmonic( 0 )[0][c] - expected[c] ) < 0.0001f,
                  "Decoder SH adaptation produced the wrong value" ) )
@@ -393,7 +445,7 @@ int main() {
         for ( bool transform : { false, true } )
           if ( !testInverseShFlags( dequant, mapping, prediction, transform ) ) return 1;
   if ( !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
-       !testDefaultMappingWithoutDequantization() )
+       !testDefaultMappingWithoutDequantization() || !testDefaultShTransform() )
     return 1;
   for ( bool mapping : { false, true } )
     for ( bool transform : { false, true } )

@@ -613,10 +613,10 @@ class PCCAdaptation {
   /// Convert 3x3 rotation matrix to quaternion [w, x, y, z]
   static void rotMatToQuat( const PCCMatrix3D &R, GSRotation &q );
 
-  /// Convert RGB to YUV (BT.601)
+  /// Convert RGB to YCbCr (BT.709)
   static void rgbToYuv( double r, double g, double b, double &y, double &u, double &v );
 
-  /// Convert YUV to RGB (BT.601)
+  /// Convert YCbCr to RGB (BT.709)
   static void yuvToRgb( double y, double u, double v, double &r, double &g, double &b );
 
   /// Compute bounding box from double point cloud

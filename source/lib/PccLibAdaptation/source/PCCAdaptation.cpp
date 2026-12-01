@@ -3295,17 +3295,15 @@ void PCCAdaptation::rotMatToQuat( const PCCMatrix3D &R, GSRotation &q ) {
 }
 
 void PCCAdaptation::rgbToYuv( double r, double g, double b, double &y, double &u, double &v ) {
-  // BT.601 conversion (matches Python gs_quantize.py)
-  y = 0.29900 * r + 0.58700 * g + 0.11400 * b;
-  u = -0.14713 * r - 0.28886 * g + 0.43600 * b;
-  v = 0.61500 * r - 0.51498 * g - 0.10001 * b;
+  y = 0.212600 * r + 0.715200 * g + 0.072200 * b;
+  u = -0.114572 * r - 0.385428 * g + 0.500000 * b;
+  v = 0.500000 * r - 0.454153 * g - 0.045847 * b;
 }
 
 void PCCAdaptation::yuvToRgb( double y, double u, double v, double &r, double &g, double &b ) {
-  // BT.601 inverse conversion (matches Python gs_quantize.py)
-  r = y + 1.13983 * v;
-  g = y - 0.39465 * u - 0.58060 * v;
-  b = y + 2.03211 * u;
+  r = y + 1.57480 * v;
+  g = y - 0.18733 * u - 0.46813 * v;
+  b = y + 1.85563 * u;
 }
 
 void PCCAdaptation::computeBoundingBox( const PCCPointSetGS   &pointCloud,
