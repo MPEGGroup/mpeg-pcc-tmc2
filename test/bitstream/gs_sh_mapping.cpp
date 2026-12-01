@@ -363,6 +363,34 @@ static bool testAaps() {
                 "AAPS component count or mapping mismatch" );
 }
 
+static bool testAapsWithoutDequantization() {
+  AapsVpccGsExtension source;
+  source.setShPropertyPresentFlag( true );
+  source.setPredEnableFlag( true );
+  auto &dequant = source.getGsDequantization();
+  dequant.setShNumLvl( 1 );
+  dequant.setShNumChan( 0, 3 );
+  auto &prediction = source.getGsPrediction();
+  prediction.setShNumComponents( 3 );
+  prediction.setUsePredictionFlag( 0, true );
+  prediction.setNumPredSrcMinus1( 0, 0 );
+  prediction.setPredSrcIdx( 0, 0, 2 );
+  prediction.setPredCoeff( 0, 0, 1.0f );
+
+  PCCBitstream bitstream;
+  PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
+  appendBits( bitstream, "10110" );
+  bitstream.beginning();
+  AapsVpccGsExtension decoded;
+  PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
+  auto &decodedDequant = decoded.getGsDequantization();
+  return check( !decoded.getDequantizationPresentFlag() && decodedDequant.getShNumLvl() == 1 &&
+                    decodedDequant.getShNumChan( 0 ) == 3 &&
+                    decoded.getGsPrediction().getShNumComponents() == 3 &&
+                    decoded.getGsPrediction().getPredSrcIdx( 0, 0 ) == 2 && bitstream.read( 5 ) == 22,
+                "AAPS SH counts or following prediction syntax were incorrect without dequantization" );
+}
+
 static bool testAapsPrediction() {
   AapsVpccGsExtension source;
   source.setDequantizationPresentFlag( true );
@@ -721,8 +749,9 @@ int main( int argc, char **argv ) {
                  testKltMatrixOrder( true, false ) && testKltMatrixOrder( true, true ) &&
                  testReducedKltGroups( false ) && testReducedKltGroups( true ) &&
                  testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
-                 testPrediction( 48, 47, "101111" ) && testAaps() && testAapsPrediction() && testLargeAapsCounts() &&
-                 testLargeTransform() && testGeometryPrediction() && testGsExtension() && testAapsRbsp()
+                 testPrediction( 48, 47, "101111" ) && testAaps() && testAapsWithoutDequantization() &&
+                 testAapsPrediction() && testLargeAapsCounts() && testLargeTransform() &&
+                 testGeometryPrediction() && testGsExtension() && testAapsRbsp()
              ? 0
              : 1;
 }

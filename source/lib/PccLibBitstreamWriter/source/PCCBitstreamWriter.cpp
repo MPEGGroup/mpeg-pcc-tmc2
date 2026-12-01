@@ -2877,16 +2877,12 @@ void PCCBitstreamWriter::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
     exit( EXIT_FAILURE );
   }
   uint32_t numShCoeffs( 0 ), numShComps( 0 );
-  if ( ext.getDequantizationPresentFlag() ) {
-    auto &dequant   = ext.getGsDequantization();
-    int   numLevels = dequant.getShNumLvl();
-    WRITE_UVLC( numLevels );
-    for ( int i = 0; i < numLevels; i++ ) {
-      WRITE_UVLC( dequant.getShNumChan( i ) );
-      numShComps += dequant.getShNumChan( i );
-    }
-  } else {
-    WRITE_UVLC( 0 );
+  auto &dequant   = ext.getGsDequantization();
+  int   numLevels = dequant.getShNumLvl();
+  WRITE_UVLC( numLevels );
+  for ( int i = 0; i < numLevels; i++ ) {
+    WRITE_UVLC( dequant.getShNumChan( i ) );
+    numShComps += dequant.getShNumChan( i );
   }
   numShCoeffs = numShComps / 3;
 
