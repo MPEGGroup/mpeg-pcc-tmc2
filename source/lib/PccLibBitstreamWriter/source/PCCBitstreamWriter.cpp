@@ -3079,9 +3079,9 @@ void PCCBitstreamWriter::gs2DTransform( PCCBitstream                       &bits
         WRITE_CODE( retain - 1, bitWidth );
       }
 
-      // Write compact kltSize x FullSize matrix and full-size mean/stdDev.
-      for ( int m = 0; m < (int)kltSize; m++ ) {
-        for ( int n = 0; n < (int)fullSize; n++ ) { WRITE_FLOAT( gs2DTransform.getKltCoeff( i, m, n ) ); }
+      // The syntax uses [output][input]; internal coefficients use [input][output].
+      for ( int m = 0; m < (int)fullSize; m++ ) {
+        for ( int n = 0; n < (int)kltSize; n++ ) { WRITE_FLOAT( gs2DTransform.getKltCoeff( i, n, m ) ); }
       }
       bool isDcGroup = ( gs2DTransform.getRowTrSizeMinus1( i ) == 0 && gs2DTransform.getTrRowGroupIdx( i, 0 ) == 0 );
       for ( int m = 0; m < (int)fullSize; m++ ) {

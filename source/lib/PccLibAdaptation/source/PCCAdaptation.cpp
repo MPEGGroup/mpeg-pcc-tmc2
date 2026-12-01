@@ -2416,7 +2416,8 @@ bool PCCAdaptation::sphericalHarmonicsTransform2D( PCCPointSetGS &pointCloud, PC
         PCCAdaptationParameters::PCCKltParameters klt;
         if ( !computeShKlt( pointCloud, groupidx, klt ) ) continue;
 
-        int fullSize = size * 3;
+        const double kltScale = 17.5;
+        int          fullSize = size * 3;
         for ( size_t p = 0; p < pointCount; ++p ) {
           auto               &sh = shData[p];
           std::vector<double> X( fullSize );
@@ -2427,10 +2428,13 @@ bool PCCAdaptation::sphericalHarmonicsTransform2D( PCCPointSetGS &pointCloud, PC
           for ( int j = 0; j < fullSize; j++ ) {
             double y = 0.0;
             for ( int i = 0; i < fullSize; i++ ) { y += klt.eigvec[j][i] * X[i]; }
-            sh[groupidx[j / 3]][j % 3] = static_cast<float>( y / 17.5 );
+            sh[groupidx[j / 3]][j % 3] = static_cast<float>( y / kltScale );
           }
         }
 
+        for ( auto &row : klt.eigvec ) {
+          for ( auto &coefficient : row ) { coefficient *= kltScale; }
+        }
         params.shKltParams_.push_back( klt );
       }
       for ( int idx : groupidx ) { params.shTrTypeCol_[idx] = -1; }
@@ -2724,7 +2728,7 @@ bool PCCAdaptation::sphericalHarmonicsInvTransform2D( PCCPointSetGS             
 
           for ( int i_ = 0; i_ < fullSize; i_++ ) {
             double x_norm = 0.0;
-            for ( int j = 0; j < numRetain; j++ ) { x_norm += klt.eigvec[j][i_] * Y[j] * 17.5; }
+            for ( int j = 0; j < numRetain; j++ ) { x_norm += klt.eigvec[j][i_] * Y[j]; }
             sh[groupidx[i_ / 3]][i_ % 3] = static_cast<float>( x_norm * klt.sigma[i_] + klt.mean[i_] );
           }
         }

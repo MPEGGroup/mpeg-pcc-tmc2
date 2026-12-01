@@ -114,6 +114,71 @@ static bool testImplicitMapping() {
   return check( !decoded.getShExplicitMappingFlag() && encoded.read( 5 ) == 22, "Implicit mapping reader mismatch" );
 }
 
+static bool testKltMatrixOrder( bool reduced ) {
+  const float matrix[3][3] = { { 1, -2, 3 }, { 4, 5, -6 }, { 7, -8, 9 } };
+  const int retained = reduced ? 2 : 3;
+  GsSphericalHarmonicsProperty property;
+  property.setShExplicitMappingFlag( true );
+  Gs2DTransform source;
+  source.setTrRowNumGroups( 1 );
+  source.setDimensionReductionEnableFlag( reduced );
+  source.setRowTrSizeMinus1( 0, 0 );
+  source.setTrRowGroupIdx( 0, 0, 1 );
+  source.setKltFlag( 0, 1 );
+  source.setNumOfRetainComponentsMinus1( 0, retained - 1 );
+  source.setTrColType( 0, 4 );
+  for ( int y = 0; y < 3; ++y ) {
+    for ( int x = 0; x < retained; ++x ) { source.setKltCoeff( 0, x, y, matrix[y][x] ); }
+    source.setKltStdDev( 0, y, y + 2.0f );
+    source.setKltMean( 0, y, y - 3.0f );
+  }
+
+  PCCBitstream expected;
+  expected.write( 1, 2 );  // One group; NumShCoeffs is 2.
+  expected.write( reduced, 1 );
+  expected.write( 0, 4 );
+  expected.write( 1, 4 );
+  expected.write( 1, 1 );
+  if ( reduced ) expected.write( retained - 1, 2 );
+  for ( int y = 0; y < 3; ++y ) {
+    for ( int x = 0; x < retained; ++x ) { expected.writeFloat( matrix[y][x] ); }
+  }
+  for ( int y = 0; y < 3; ++y ) {
+    expected.writeFloat( y + 2.0f );
+    expected.writeFloat( y - 3.0f );
+  }
+  expected.write( 4, 3 );
+  expected.write( 22, 5 );
+  const auto position = expected.getPosition();
+  const size_t numBits = position.bytes_ * 8 + position.bits_;
+
+  PCCBitstream written;
+  PCCBitstreamWriter::gs2DTransform( written, source, property, 2 );
+  written.write( 22, 5 );
+  const auto writtenPosition = written.getPosition();
+  if ( !check( writtenPosition.bytes_ * 8 + writtenPosition.bits_ == numBits, "KLT writer length mismatch" ) )
+    return false;
+  written.beginning();
+  expected.beginning();
+  for ( size_t bit = 0; bit < numBits; ++bit ) {
+    if ( !check( written.read( 1 ) == expected.read( 1 ), "KLT writer matrix order mismatch" ) ) return false;
+  }
+
+  expected.beginning();
+  Gs2DTransform decoded;
+  PCCBitstreamReader::gs2DTransform( expected, decoded, property, 2 );
+  for ( int y = 0; y < 3; ++y ) {
+    for ( int x = 0; x < retained; ++x ) {
+      if ( !check( decoded.getKltCoeff( 0, x, y ) == matrix[y][x], "KLT reader matrix order mismatch" ) )
+        return false;
+    }
+    if ( !check( decoded.getKltStdDev( 0, y ) == y + 2.0f && decoded.getKltMean( 0, y ) == y - 3.0f,
+                 "KLT reader parameters mismatch" ) )
+      return false;
+  }
+  return check( decoded.getTrColType( 0 ) == 4 && expected.read( 5 ) == 22, "KLT reader alignment mismatch" );
+}
+
 static bool testPrediction( uint32_t components, uint32_t sourceIndex, const std::string &indexBits ) {
   const std::string sentinel = "10110";
   const std::string expected = "1" "0000" + indexBits + "00111111100000000000000000000000" +
@@ -524,7 +589,8 @@ int main( int argc, char **argv ) {
   for ( const auto &test : cases ) {
     if ( !testCase( test ) ) return 1;
   }
-  return testImplicitMapping() && testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
+  return testImplicitMapping() && testKltMatrixOrder( false ) && testKltMatrixOrder( true ) &&
+                 testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
                  testPrediction( 48, 47, "101111" ) && testAaps() && testAapsPrediction() && testLargeAapsCounts() &&
                  testLargeTransform() && testGeometryPrediction() && testGsExtension() && testAapsRbsp()
              ? 0

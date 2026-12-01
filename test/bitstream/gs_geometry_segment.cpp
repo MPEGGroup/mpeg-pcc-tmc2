@@ -34,6 +34,7 @@
 #include "PCCContext.h"
 #include "PCCCodec.h"
 #include "PCCBitstream.h"
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -102,6 +103,72 @@ static bool testInvalidSize() {
     generator.generateGeometryMap( source, patches, image, params );
     return check( false, "Zero segment size was accepted by map generator" );
   } catch ( const std::invalid_argument & ) {
+  }
+  return true;
+}
+
+static bool testKltSignaling() {
+  PCCPointSetGS cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 8 );
+  cloud.setSphericalHarmonicsCount( 2 );
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      cloud.getSphericalHarmonic( p )[1][c] =
+          static_cast<float>( std::sin( ( p + 1 ) * ( c + 1 ) ) + 0.1 * p * c );
+    }
+  }
+  const PCCPointSetGS original = cloud;
+  PCCAdaptationParameters adaptationParams;
+  adaptationParams.gsdTransform2dPresentFlag_ = true;
+  adaptationParams.shCoefficientCount_ = 2;
+  adaptationParams.shTrGrpRow_ = { { 1 } };
+  adaptationParams.shKltFlag_ = { 1 };
+  adaptationParams.shTrTypeRow_ = { 0 };
+  adaptationParams.shTrTypeCol_.assign( kMaxShCoefficientCount, 0 );
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.sphericalHarmonicsTransform2D( cloud, adaptationParams ), "Forward KLT failed" ) )
+    return false;
+
+  PCCHighLevelSyntax hls;
+  hls.allocateAtlasHLS( 1 );
+  PCCGSEncoderParameters encoderParams;
+  PCCGSHlsBuilder builder;
+  builder.replaceAtlasAapsHls( hls, encoderParams, adaptationParams );
+  auto &ext = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+  auto &transform = ext.getGs2DTransform();
+  PCCBitstream bits;
+  PCCBitstreamWriter::gs2DTransform( bits, transform, ext.getGsShProperty(), 2 );
+  bits.write( 22, 5 );
+  bits.beginning();
+  if ( !check( bits.read( 2 ) == 1 && bits.read( 1 ) == 0 && bits.read( 4 ) == 0 &&
+                   bits.read( 4 ) == 1 && bits.read( 1 ) == 1,
+               "KLT syntax header mismatch" ) )
+    return false;
+  float matrix[3][3];
+  for ( int y = 0; y < 3; ++y ) {
+    for ( int x = 0; x < 3; ++x ) {
+      matrix[y][x] = bits.readFloat();
+      if ( !check( matrix[y][x] == static_cast<float>( adaptationParams.shKltParams_[0].eigvec[x][y] ),
+                   "Builder signaled the wrong inverse KLT coefficient" ) )
+        return false;
+    }
+  }
+  float sigma[3], mean[3];
+  for ( int y = 0; y < 3; ++y ) {
+    sigma[y] = bits.readFloat();
+    mean[y] = bits.readFloat();
+  }
+  if ( !check( bits.read( 3 ) == 0 && bits.read( 5 ) == 22, "KLT syntax alignment mismatch" ) ) return false;
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t y = 0; y < 3; ++y ) {
+      double reconstructed = 0;
+      for ( size_t x = 0; x < 3; ++x ) { reconstructed += matrix[y][x] * cloud.getSphericalHarmonic( p )[1][x]; }
+      reconstructed = reconstructed * sigma[y] + mean[y];
+      if ( !check( std::fabs( reconstructed - original.getSphericalHarmonic( p )[1][y] ) < 0.00001,
+                   "Signaled KLT does not reconstruct according to FDIS" ) )
+        return false;
+    }
   }
   return true;
 }
@@ -192,7 +259,7 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
 
 int main() {
   if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
-       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
+       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() || !testKltSignaling() ||
        !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
     return 1;
   for ( uint32_t method : { 0u, 1u } ) {

@@ -3203,11 +3203,11 @@ void PCCBitstreamReader::gs2DTransform( PCCBitstream                       &bits
         kltSize = (uint32_t)retain;
       }
 
-      // Read compact kltSize x FullSize matrix and full-size mean/stdDev.
-      for ( int m = 0; m < (int)kltSize; m++ ) {
-        for ( int n = 0; n < (int)fullSize; n++ ) {
+      // The syntax uses [output][input]; internal coefficients use [input][output].
+      for ( int m = 0; m < (int)fullSize; m++ ) {
+        for ( int n = 0; n < (int)kltSize; n++ ) {
           READ_FLOAT_DESC( valueFlt, "KltCoeff" );
-          gs2DTransform.setKltCoeff( i, m, n, valueFlt );
+          gs2DTransform.setKltCoeff( i, n, m, valueFlt );
         }
       }
       bool isDcGroup = ( gs2DTransform.getRowTrSizeMinus1( i ) == 0 && gs2DTransform.getTrRowGroupIdx( i, 0 ) == 0 );

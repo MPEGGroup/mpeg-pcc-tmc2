@@ -138,7 +138,7 @@ struct PCCAdaptationParameters {
 
   /// KLT parameters for each group
   struct PCCKltParameters {
-    std::vector<std::vector<double>> eigvec;
+    std::vector<std::vector<double>> eigvec;  // Inverse matrix stored as [input][output]
     std::vector<double>              mean;
     std::vector<double>              sigma;
     double                           scaleFactor = 1.0;        // DC PCA scale factor (m76858)

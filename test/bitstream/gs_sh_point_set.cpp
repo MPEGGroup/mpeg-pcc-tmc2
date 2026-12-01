@@ -282,6 +282,86 @@ static bool testInverseDimensionReduction( bool dequantize ) {
                 "Dimension-reduced SH reconstruction depended on dequantization" );
 }
 
+static bool testInverseKlt( bool reduced, bool dc ) {
+  PCCPointSetGS cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 1 );
+  cloud.setSphericalHarmonicsCount( 2 );
+  const size_t band = dc ? 0 : 1;
+  cloud.getSphericalHarmonic( 0 )[band][0] = 2;
+  cloud.getSphericalHarmonic( 0 )[band][1] = 3;
+  cloud.getSphericalHarmonic( 0 )[band][2] = 4;
+
+  PCCAdaptationParameters params;
+  params.shCoefficientCount_ = 2;
+  params.shTrGrpRow_ = { { static_cast<int>( band ) } };
+  params.shKltFlag_ = { 1 };
+  params.shTrTypeRow_ = { 0 };
+  params.shTrTypeCol_ = { 0, 0 };
+  params.enableShDimensionReduction_ = reduced;
+  params.shNumRetainComponents_ = { 2 };
+  PCCAdaptationParameters::PCCKltParameters klt;
+  klt.eigvec = { { 1, -1, 0.5 }, { 2, 0, -2 }, { 3, 4, 1 } };
+  klt.mean = { 1, -2, 3 };
+  klt.sigma = { 2, 0.5, 3 };
+  params.shKltParams_ = { klt };
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.sphericalHarmonicsInvTransform2D( cloud, params ), "Inverse KLT failed" ) ) return false;
+  const float expected[3] = { dc ? 21.0f : ( reduced ? 17.0f : 41.0f ),
+                              dc ? 12.0f : ( reduced ? -3.0f : 5.0f ),
+                              dc ? 2.0f : ( reduced ? -12.0f : 0.0f ) };
+  for ( size_t c = 0; c < 3; ++c ) {
+    if ( !check( std::fabs( cloud.getSphericalHarmonic( 0 )[band][c] - expected[c] ) < 0.0001f,
+                 "Inverse KLT disagrees with FDIS matrix multiplication" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testForwardKltScaling() {
+  PCCPointSetGS cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 8 );
+  cloud.setSphericalHarmonicsCount( 2 );
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      cloud.getSphericalHarmonic( p )[1][c] =
+          static_cast<float>( std::sin( ( p + 1 ) * ( c + 1 ) ) + 0.1 * p * c );
+    }
+  }
+  const PCCPointSetGS original = cloud;
+  PCCAdaptationParameters params;
+  params.shCoefficientCount_ = 2;
+  params.shTrGrpRow_ = { { 1 } };
+  params.shKltFlag_ = { 1 };
+  params.shTrTypeRow_ = { 0 };
+  params.shTrTypeCol_ = { 0, 0 };
+  PCCAdaptationParameters::PCCKltParameters unscaled;
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.computeShKlt( original, { 1 }, unscaled ) &&
+                   adaptation.sphericalHarmonicsTransform2D( cloud, params ) && params.shKltParams_.size() == 1,
+               "Forward KLT failed" ) )
+    return false;
+  for ( size_t x = 0; x < 3; ++x ) {
+    for ( size_t y = 0; y < 3; ++y ) {
+      if ( !check( std::fabs( params.shKltParams_[0].eigvec[x][y] - 17.5 * unscaled.eigvec[x][y] ) < 0.000001,
+                   "Forward KLT did not absorb its scale into the inverse matrix" ) )
+        return false;
+    }
+  }
+  if ( !check( adaptation.sphericalHarmonicsInvTransform2D( cloud, params ), "Forward KLT inverse failed" ) )
+    return false;
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      if ( !check( std::fabs( cloud.getSphericalHarmonic( p )[1][c] - original.getSphericalHarmonic( p )[1][c] ) <
+                       0.00001f,
+                   "Forward KLT scaling changed the reconstruction" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
 static bool testDefaultMappingWithoutDequantization() {
   PCCPointSet3 input;
   input.addSphericalHarmonics();
@@ -445,7 +525,8 @@ int main() {
         for ( bool transform : { false, true } )
           if ( !testInverseShFlags( dequant, mapping, prediction, transform ) ) return 1;
   if ( !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
-       !testDefaultMappingWithoutDequantization() || !testDefaultShTransform() )
+       !testInverseKlt( false, false ) || !testInverseKlt( true, false ) || !testInverseKlt( false, true ) ||
+       !testForwardKltScaling() || !testDefaultMappingWithoutDequantization() || !testDefaultShTransform() )
     return 1;
   for ( bool mapping : { false, true } )
     for ( bool transform : { false, true } )
