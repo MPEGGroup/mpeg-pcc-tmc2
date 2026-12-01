@@ -1,0 +1,205 @@
+/* The copyright in this software is being made available under the BSD
+ * License, included below. This software may be subject to other third party
+ * and contributor rights, including patent rights, and no such rights are
+ * granted under this license.
+ *
+ * Copyright (c) 2026, ISO/IEC
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ *  * Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *  * Neither the name of the ISO/IEC nor the names of its contributors may
+ *    be used to endorse or promote products derived from this software without
+ *    specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+ * THE POSSIBILITY OF SUCH DAMAGE.
+ */
+#include "PCCGSHlsBuilder.h"
+#include "PCCContext.h"
+#include "PCCCodec.h"
+#include "PCCBitstream.h"
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+#define private public
+#include "PCCGSMapGenerator.h"
+#include "PCCBitstreamReader.h"
+#include "PCCBitstreamWriter.h"
+#undef private
+
+using namespace pcc;
+
+static bool check( bool condition, const char *message ) {
+  if ( !condition ) std::cerr << message << std::endl;
+  return condition;
+}
+
+static bool testBuilder( uint64_t size, bool enabled ) {
+  PCCHighLevelSyntax hls;
+  hls.allocateAtlasHLS( 1 );
+  PCCGSEncoderParameters params;
+  PCCAdaptationParameters adaptation;
+  adaptation.enableGeometryPrediction_ = enabled;
+  adaptation.geometryPredictionSegmentVal_ = size;
+  PCCGSHlsBuilder builder;
+  builder.replaceAtlasAapsHls( hls, params, adaptation );
+  auto &gsgp = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension().getGsGeometryPrediction();
+  if ( !check( gsgp.getGeometryPredictionEnableFlag() == enabled &&
+                   gsgp.getGeometryPredictionSegmentVal() == ( enabled ? size - 1 : 0 ),
+               "Builder signalled the wrong segment size" ) )
+    return false;
+  PCCBitstream bits;
+  PCCBitstreamWriter::gsGeometryPrediction( bits, gsgp );
+  bits.write( 22, 5 );
+  bits.beginning();
+  GsGeometryPrediction decoded;
+  PCCBitstreamReader::gsGeometryPrediction( bits, decoded );
+  return check( decoded.getGeometryPredictionEnableFlag() == enabled &&
+                    decoded.getGeometryPredictionSegmentVal() == ( enabled ? size - 1 : 0 ) &&
+                    bits.read( 5 ) == 22,
+                "Segment syntax round trip failed" );
+}
+
+static bool testInvalidSize() {
+  PCCHighLevelSyntax hls;
+  hls.allocateAtlasHLS( 1 );
+  PCCGSEncoderParameters params;
+  PCCAdaptationParameters adaptation;
+  adaptation.enableGeometryPrediction_ = true;
+  PCCGSHlsBuilder builder;
+  for ( uint64_t size : { uint64_t( 0 ), uint64_t( std::numeric_limits<uint32_t>::max() ) + 1 } ) {
+    adaptation.geometryPredictionSegmentVal_ = size;
+    try {
+      builder.replaceAtlasAapsHls( hls, params, adaptation );
+      return check( false, "Invalid builder segment size was accepted" );
+    } catch ( const std::invalid_argument & ) {
+    }
+  }
+  PCCGSMapGenerator generator;
+  PCCPointSet3 source;
+  std::vector<GSEncoderPatchInformation> patches;
+  PCCVideoFrame image;
+  params.enableGeometryPrediction_ = true;
+  params.geometryPredictionSegmentVal_ = 0;
+  try {
+    generator.generateGeometryMap( source, patches, image, params );
+    return check( false, "Zero segment size was accepted by map generator" );
+  } catch ( const std::invalid_argument & ) {
+  }
+  return true;
+}
+
+static bool testEncoderMap( uint16_t size ) {
+  const size_t count = 257;
+  PCCPointSet3 source;
+  source.resize( count );
+  std::vector<GSEncoderPatchInformation> patches( 1 );
+  auto &patch = patches[0];
+  patch.patch.u1_ = patch.patch.v1_ = patch.patch.d1_ = 0;
+  patch.patch.setNumberOfRawPoints( count );
+  for ( size_t p = 0; p < count; ++p ) {
+    source[p] = PCCPoint3D( ( 10 + p % size ) % 256, ( 11 + p % size ) % 256, ( 12 + p % size ) % 256 );
+    patch.pointsIndicesInPatch.push_back( p );
+    for ( size_t k = 0; k < 3; ++k ) patch.pointsPositionsIn2D[k].push_back( { p, k } );
+  }
+  PCCVideoFrame image;
+  image.resize( count, 3, PCCCOLORFORMAT::YUV444 );
+  PCCGSEncoderParameters params;
+  params.geometryBitDepth2D_ = 8;
+  params.enableGeometryPrediction_ = true;
+  params.geometryPredictionSegmentVal_ = size;
+  PCCGSMapGenerator generator;
+  generator.generateGeometryMap( source, patches, image, params );
+  for ( size_t p = 0; p < count; ++p ) {
+    for ( size_t k = 0; k < 3; ++k ) {
+      if ( !check( image.getValue( 0, p, k ) == ( p % size == 0 ? 10 + k : 129 ),
+                   "Encoder map prediction used the wrong segment size" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
+static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t count ) {
+  const uint64_t size = uint64_t( codedSize ) + 1;
+  PCCContext context;
+  context.resizeAtlas( 1 );
+  context.setAtlasIndex( 0 );
+  context.allocateAtlasHLS( 1 );
+  context.addAtlasSequenceParameterSet( 0 ).setGeometry2dBitdepthMinus1( 7 );
+  context.addAtlasFrameParameterSet( 0 ).setAtlasSequenceParameterSetId( 0 );
+  auto &ext = context.addAtlasAdaptationParameterSet( 0 ).getAapsVpccGsExtension();
+  ext.setRawPatchDataArrangementMethod( method );
+  ext.getGsGeometryPrediction().setGeometryPredictionEnableFlag( true );
+  ext.getGsGeometryPrediction().setGeometryPredictionSegmentVal( codedSize );
+  auto &header = context.addAtlasTileLayer( 0, 0 ).getHeader();
+  header.setAtlasAdaptationParameterSetId( 0 );
+  header.setAtlasFrameParameterSetId( 0 );
+
+  context.getVideoGeometryMultiple().resize( 1 );
+  auto &video = context.getVideoGeometryMultiple( 0 );
+  video.resize( 1 );
+  auto &image = video.getFrame( 0 );
+  image.resize( count, 3, PCCCOLORFORMAT::YUV444 );
+  for ( size_t p = 0; p < count; ++p ) {
+    for ( size_t k = 0; k < 3; ++k ) {
+      image.setValue( 0, p, k, p % size == 0 ? uint16_t( 10 + k ) : uint16_t( 129 ) );
+    }
+  }
+
+  PCCFrameContext tile;
+  tile.setLeftTopXInFrame( 0 );
+  tile.setLeftTopYInFrame( 0 );
+  tile.setNumberOfRawPointsPatches( 1 );
+  tile.getRawPointsPatches().resize( 1 );
+  auto &patch = tile.getRawPointsPatch( 0 );
+  patch.u0_ = patch.v0_ = patch.u1_ = patch.v1_ = patch.d1_ = 0;
+  patch.occupancyResolution_ = 1;
+  patch.sizeU0_ = count;
+  patch.sizeV0_ = 3;
+  patch.setNumberOfRawPoints( count );
+
+  PCCPointSet3 points;
+  PCCCodec codec;
+  codec.generateRawPointsGeometryfromVideoRecGS( context, tile, 0, points );
+  context.getVideoGeometryMultiple().clear();
+  if ( !check( points.getPointCount() == count, "Wrong reconstructed point count" ) ) return false;
+  for ( size_t p = 0; p < count; ++p ) {
+    for ( size_t k = 0; k < 3; ++k ) {
+      if ( !check( points[p][k] == ( 10 + k + p % size ) % 256, "Wrong segment boundary reconstruction" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
+int main() {
+  if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
+       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
+       !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
+    return 1;
+  for ( uint32_t method : { 0u, 1u } ) {
+    if ( !testReconstruction( 0, method, 3 ) || !testReconstruction( 1, method, 5 ) ||
+         !testReconstruction( 255, method, 257 ) || !testReconstruction( 65535, method, 65537 ) ||
+         !testReconstruction( 65536, method, 65538 ) )
+      return 1;
+  }
+  return 0;
+}

@@ -3254,7 +3254,7 @@ void PCCBitstreamReader::gs2DTransform( PCCBitstream                       &bits
 // H.8.3.6.3.10 Gaussian splat geometry prediction syntax
 void PCCBitstreamReader::gsGeometryPrediction( PCCBitstream &bitstream, GsGeometryPrediction &gsGeometryPrediction ) {
   TRACE_BITSTREAM_IN( "%s", __func__ );
-  int value;
+  uint32_t value;
   READ_CODE_DESC( value, 1, "GeometryPredictionEnableFlag" );
   gsGeometryPrediction.setGeometryPredictionEnableFlag( value );
   if ( gsGeometryPrediction.getGeometryPredictionEnableFlag() ) {

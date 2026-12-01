@@ -2497,7 +2497,7 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
       if ( ext.getGeometryPredictionPresentFlag() ) {
         auto &gsgp                                     = ext.getGsGeometryPrediction();
         adaptationParams.enableGeometryPrediction_     = gsgp.getGeometryPredictionEnableFlag();
-        adaptationParams.geometryPredictionSegmentVal_ = gsgp.getGeometryPredictionSegmentVal();
+        adaptationParams.geometryPredictionSegmentVal_ = gsgp.getGeometryPredictionSegmentSize();
       }
 
       // TOFIX: Here there is no explicit flag. So addAdaptationParameters will always be true.

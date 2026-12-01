@@ -24,3 +24,16 @@ target_include_directories(
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibDecoder/include)
 target_link_libraries(test_gs_sh_point_set PRIVATE PccLibDecoder PccLibAdaptation PccLibCommon)
 add_test(NAME gs_sh_point_set COMMAND test_gs_sh_point_set)
+
+add_executable(test_gs_geometry_segment gs_geometry_segment.cpp)
+target_include_directories(
+  test_gs_geometry_segment PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamReader/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamWriter/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibVideoEncoder/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSEncoder/include)
+target_link_libraries(test_gs_geometry_segment PRIVATE PccLibGSEncoder PccLibBitstreamReader)
+add_test(NAME gs_geometry_segment COMMAND test_gs_geometry_segment)

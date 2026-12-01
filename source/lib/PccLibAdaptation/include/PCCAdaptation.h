@@ -154,7 +154,7 @@ struct PCCAdaptationParameters {
   // ==================== Geometric Prediction Residual Parameters ====================
   /// Enable Geometric residual prediction (m78255)
   bool     enableGeometryPrediction_     = false;
-  uint16_t geometryPredictionSegmentVal_ = 256;
+  uint64_t geometryPredictionSegmentVal_ = 256;
 
   /// Prediction entry for one component in the flattened 48-dim space
   struct PCCShPredictionEntry {

@@ -238,7 +238,7 @@ static bool testLargeTransform() {
 static bool testGeometryPrediction() {
   struct GeometryCase {
     bool        enabled;
-    uint16_t    segmentValue;
+    uint32_t    segmentValue;
     std::string expectedBits;
   };
   const std::vector<GeometryCase> cases = {
@@ -246,7 +246,9 @@ static bool testGeometryPrediction() {
       { false, 256, "0" },
       { true, 0, "11" },
       { true, 5, "100110" },
+      { true, 255, "100000000100000000" },
       { true, 256, "100000000100000001" },
+      { true, 65536, "1" "0000000000000000" "10000000000000001" },
   };
   const std::string sentinel = "10110";
   for ( const auto &test : cases ) {

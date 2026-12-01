@@ -615,12 +615,13 @@ class GsGeometryPrediction {
   bool getGeometryPredictionEnableFlag() const { return geometryPredictionFlag_; }
   void setGeometryPredictionEnableFlag( bool value ) { geometryPredictionFlag_ = value; }
 
-  uint16_t getGeometryPredictionSegmentVal() const { return geometryPredictionSegmentVal_; }
-  void     setGeometryPredictionSegmentVal( uint16_t value ) { geometryPredictionSegmentVal_ = value; }
+  uint32_t getGeometryPredictionSegmentVal() const { return geometryPredictionSegmentVal_; }
+  void     setGeometryPredictionSegmentVal( uint32_t value ) { geometryPredictionSegmentVal_ = value; }
+  uint64_t getGeometryPredictionSegmentSize() const { return uint64_t( geometryPredictionSegmentVal_ ) + 1; }
 
  private:
   bool     geometryPredictionFlag_;
-  uint16_t geometryPredictionSegmentVal_;
+  uint32_t geometryPredictionSegmentVal_;  // gsgp_segment_size_minus1
 };
 
 // H.8.3.6.3.7  Gaussian splat spherical harmonics prediction syntax

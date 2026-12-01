@@ -1709,7 +1709,7 @@ void PCCCodec::generateRawPointsGeometryfromVideoRecGS( PCCContext              
   // Get geometry prediction data from AAPS
   auto    &gsgp                   = gsExt.getGsGeometryPrediction();
   bool     enableGeometryPred     = gsgp.getGeometryPredictionEnableFlag();
-  uint16_t geometryPredSegmentVal = gsgp.getGeometryPredictionSegmentVal();
+  uint64_t geometryPredSegmentVal = gsgp.getGeometryPredictionSegmentSize();
 
   // Get geometry bit depth value
   auto  afpsId             = athl.getHeader().getAtlasFrameParameterSetId();

@@ -399,7 +399,7 @@ bool parseParameters( int                           argc,
     ( "geometryPredictionSegmentVal",
       encoderParams.geometryPredictionSegmentVal_,
       encoderParams.geometryPredictionSegmentVal_,
-      "Segment size for Geometry residual prediction aka PEPGA-Chain (m78255))." )
+      "Segment size for Geometry residual prediction; must be greater than zero when enabled (m78255)." )
     ( "rawPatchDataArrangementMethod",
       encoderParams.rawPatchDataArrangementMethod_,
       encoderParams.rawPatchDataArrangementMethod_,

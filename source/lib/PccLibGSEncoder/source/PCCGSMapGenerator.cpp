@@ -35,6 +35,7 @@
 #include "PCCGSEncoderConstant.h"
 #include <iostream>
 #include <map>
+#include <stdexcept>
 
 using namespace pcc;
 
@@ -185,6 +186,9 @@ void PCCGSMapGenerator::generateGeometryMap( const PCCPointSet3                 
                                              const PCCGSEncoderParameters           &params,
                                              size_t                                  topLeftX,
                                              size_t                                  topLeftY ) {
+  if ( params.enableGeometryPrediction_ && params.geometryPredictionSegmentVal_ == 0 ) {
+    throw std::invalid_argument( "geometryPredictionSegmentVal must be greater than zero" );
+  }
   auto &positions = source.getPositions();
 
   for ( const auto &patchInfo : patches ) {

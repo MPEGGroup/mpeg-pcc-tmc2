@@ -195,6 +195,12 @@ int main( int argc, char *argv[] ) {
 
   if ( !parseParameters( argc, argv, applicationParams, encoderParams, adaptationParams ) ) { return -1; }
 
+  if ( encoderParams.enableGeometryPrediction_ && encoderParams.geometryPredictionSegmentVal_ == 0 ) {
+    std::cerr << "Error: geometryPredictionSegmentVal must be greater than zero when geometry prediction is enabled"
+              << std::endl;
+    return -1;
+  }
+
   // Keep adaptation quantization depth aligned with 2D attribute coding depth.
   // This avoids 10-bit quantized attributes when running in 8-bit GS4 mode.
   adaptationParams.shBitDepth_       = static_cast<uint32_t>( encoderParams.attributeBitDepth2D_ );

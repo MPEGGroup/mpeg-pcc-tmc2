@@ -38,7 +38,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
+#include <stdexcept>
 
 using namespace pcc;
 
@@ -655,7 +657,16 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
   if ( ext.getGeometryPredictionPresentFlag() ) {
     auto &geometryPrediction = ext.getGsGeometryPrediction();
     geometryPrediction.setGeometryPredictionEnableFlag( adaptationParams.enableGeometryPrediction_ );
-    geometryPrediction.setGeometryPredictionSegmentVal( adaptationParams.geometryPredictionSegmentVal_ );
+    if ( adaptationParams.enableGeometryPrediction_ ) {
+      if ( adaptationParams.geometryPredictionSegmentVal_ == 0 ||
+           adaptationParams.geometryPredictionSegmentVal_ > std::numeric_limits<uint32_t>::max() ) {
+        throw std::invalid_argument( "geometryPredictionSegmentVal must be between 1 and 4294967295" );
+      }
+      geometryPrediction.setGeometryPredictionSegmentVal(
+          static_cast<uint32_t>( adaptationParams.geometryPredictionSegmentVal_ - 1 ) );
+    } else {
+      geometryPrediction.setGeometryPredictionSegmentVal( 0 );
+    }
   }
 
   ext.setRawPatchDataArrangementMethod( adaptationParams.rawPatchDataArrangementMethod_ );
