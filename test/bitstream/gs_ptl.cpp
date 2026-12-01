@@ -1,0 +1,99 @@
+#include "PCCGSConformance.h"
+
+#include <limits>
+#include <stdexcept>
+
+using namespace pcc;
+
+namespace {
+void require( bool condition ) {
+  if ( !condition ) { throw std::runtime_error( "GS PTL regression check failed." ); }
+}
+}  // namespace
+
+int main() {
+  PCCGSLevelMetrics metrics;
+  uint8_t           groupIdc = 0;
+  require( PCCGSConformance::isSupportedLevelIdc( 30 ) );
+  require( !PCCGSConformance::isSupportedLevelIdc( 31 ) );
+  require( !PCCGSConformance::isSupportedLevelIdc( 180 ) );
+
+  metrics.maxGSSize               = 262144;
+  metrics.maxGSPerSecond          = 983040;
+  metrics.maxRawPatchesPerSecond  = 61440;
+  metrics.maxPictureSize          = 2097152;
+  metrics.aggregateLumaSampleRate = 62914560;
+  metrics.aggregateBitrateKbps    = 20000;
+  metrics.mapCount                = 1;
+  metrics.attributeCount          = 5;
+  metrics.maxAttributeDimension   = 48;
+  require( PCCGSConformance::levelFits( metrics, 30, false ) );
+  metrics.maxGSSize++;
+  require( !PCCGSConformance::levelFits( metrics, 30, false ) );
+  metrics.maxGSSize--;
+
+  metrics.aggregateBitrateKbps++;
+  require( !PCCGSConformance::levelFits( metrics, 30, false ) );
+  require( PCCGSConformance::levelFits( metrics, 30, true ) );
+  uint8_t selectedLevel = 0;
+  bool    selectedTier  = false;
+  require( PCCGSConformance::selectLevelIdc( metrics, 2, selectedLevel, selectedTier ) );
+  require( selectedLevel == 30 && selectedTier );
+  require( !PCCGSConformance::selectLevelIdc( metrics, -1, selectedLevel, selectedTier ) );
+  metrics.maxGSSize++;
+  require( PCCGSConformance::selectLevelIdc( metrics, 2, selectedLevel, selectedTier ) );
+  require( selectedLevel == 33 && selectedTier );
+  metrics.maxGSSize = std::numeric_limits<uint64_t>::max();
+  require( !PCCGSConformance::selectLevelIdc( metrics, 2, selectedLevel, selectedTier ) );
+  require( !PCCGSConformance::deriveProfileCodecGroupIdc( UNKNOWN_CODEC, {}, groupIdc ) );
+
+  std::vector<PCCGSFrameMetrics> frames( 2 );
+  frames[0].gsPointCount          = 2;
+  frames[0].rawPatchCount         = 1;
+  frames[0].maxPictureSize        = 100;
+  frames[0].lumaSampleCount       = 300;
+  frames[0].videoBytes            = 1000;
+  frames[0].mapCount              = 1;
+  frames[0].attributeCount        = 2;
+  frames[0].maxAttributeDimension = 3;
+  frames[1]                       = frames[0];
+  frames[1].gsPointCount          = 4;
+  frames[1].rawPatchCount         = 2;
+  frames[1].maxPictureSize        = 200;
+  frames[1].lumaSampleCount       = 500;
+  frames[1].videoBytes            = 2000;
+  PCCGSLevelMetrics aggregate;
+  require( PCCGSConformance::aggregateFrameMetrics( frames, 30, aggregate ) );
+  require( aggregate.maxGSSize == 4 );
+  require( aggregate.maxGSPerSecond == 90 );
+  require( aggregate.maxRawPatchesPerSecond == 45 );
+  require( aggregate.maxPictureSize == 200 );
+  require( aggregate.aggregateLumaSampleRate == 12000 );
+  require( aggregate.aggregateBitrateKbps == 360 );
+  require( aggregate.mapCount == 1 && aggregate.attributeCount == 2 && aggregate.maxAttributeDimension == 3 );
+  require( !PCCGSConformance::aggregateFrameMetrics( {}, 30, aggregate ) );
+
+#ifdef USE_HMLIB_VIDEO_CODEC
+  require( PCCGSConformance::deriveProfileCodecGroupIdc( HMLIB, { "main" }, groupIdc ) );
+  require( groupIdc == 4 );
+  require( PCCGSConformance::deriveProfileCodecGroupIdc( HMLIB, { "main10" }, groupIdc ) );
+  require( groupIdc == CODEC_GROUP_HEVC_MAIN10 );
+  require( !PCCGSConformance::deriveProfileCodecGroupIdc( HMLIB, { "main", "main10" }, groupIdc ) );
+  require( !PCCGSConformance::deriveProfileCodecGroupIdc( HMLIB, { "main-SCC" }, groupIdc ) );
+#endif
+#ifdef USE_JMLIB_VIDEO_CODEC
+  require( PCCGSConformance::deriveProfileCodecGroupIdc( JMLIB, { "100" }, groupIdc ) );
+  require( groupIdc == CODEC_GROUP_AVC_PROGRESSIVE_HIGH );
+  require( !PCCGSConformance::deriveProfileCodecGroupIdc( JMLIB, { "244" }, groupIdc ) );
+#endif
+#ifdef USE_VTMLIB_VIDEO_CODEC
+  require( !PCCGSConformance::deriveProfileCodecGroupIdc( VTMLIB, {}, groupIdc ) );
+  require( PCCGSConformance::deriveProfileCodecGroupIdc( VTMLIB, { "auto" }, groupIdc ) );
+  require( groupIdc == CODEC_GROUP_VVC_MAIN10 );
+#endif
+#ifdef USE_FFMPEG_VIDEO_CODEC
+  require( PCCGSConformance::deriveProfileCodecGroupIdc( FFMPEG, {}, groupIdc ) );
+  require( groupIdc == CODEC_GROUP_HEVC_MAIN10 );
+#endif
+  return 0;
+}

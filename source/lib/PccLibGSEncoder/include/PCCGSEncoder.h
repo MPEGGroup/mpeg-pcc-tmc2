@@ -44,6 +44,8 @@
 #include "PCCGSPatchGenerator.h"
 #include "PCCGSMapGenerator.h"
 #include "PCCGSVideoEncoder.h"
+#include "PCCGSConformance.h"
+#include <deque>
 
 namespace pcc {
 
@@ -88,10 +90,11 @@ class PCCGSEncoder {
   PCCGSVideoEncoder   videoEncoder_;
 
   // State
-  PCCHighLevelSyntax hls_;
-  PCCBitstreamStat   bitstreamStat_;
-  uint8_t            requiredLevelIdc_ = 0;
-  bool               requiredTierFlag_ = false;
+  PCCHighLevelSyntax            hls_;
+  PCCBitstreamStat              bitstreamStat_;
+  uint8_t                       requiredLevelIdc_ = 0;
+  bool                          requiredTierFlag_ = false;
+  std::deque<PCCGSFrameMetrics> levelFrameWindow_;
 };
 
 }  // namespace pcc

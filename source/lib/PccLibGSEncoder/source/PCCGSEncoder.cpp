@@ -34,9 +34,61 @@
 #include "PCCGSEncoder.h"
 #include "PCCBitstreamWriter.h"
 #include "PCCGSConformance.h"
+#include <algorithm>
+#include <iostream>
+#include <limits>
 
 using namespace pcc;
 
+namespace {
+constexpr uint64_t kGsFrameRate    = 30;
+constexpr size_t   kGsWindowFrames = 30;
+
+template <typename Video>
+void addVideoMetrics( PCCGSFrameMetrics &metrics, Video &video ) {
+  for ( const auto &image : video ) {
+    const uint64_t pictureSize = static_cast<uint64_t>( image.getWidth() ) * image.getHeight();
+    metrics.maxPictureSize     = std::max( metrics.maxPictureSize, pictureSize );
+    metrics.lumaSampleCount += pictureSize;
+  }
+}
+
+bool collectGsFrameMetrics( PCCHighLevelSyntax &hls, PCCGSVideoFrames &videoFrames, PCCGSFrameMetrics &metrics ) {
+  if ( hls.getVpsList().empty() || hls.getAtlasTileLayerList().empty() ) { return false; }
+
+  auto &vps              = hls.getVpsList().front();
+  auto &attributeInfo    = vps.getAttributeInformation( 0 );
+  metrics.mapCount       = vps.getMapCountMinus1( 0 ) + 1;
+  metrics.attributeCount = attributeInfo.getAttributeCount();
+  for ( size_t attributeIdx = 0; attributeIdx < metrics.attributeCount; ++attributeIdx ) {
+    metrics.maxAttributeDimension = std::max<uint64_t>( metrics.maxAttributeDimension,
+                                                        attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
+  }
+
+  auto        &atlasTileLayer = hls.getAtlasTileLayerList().back();
+  auto        &atlasHeader    = atlasTileLayer.getHeader();
+  auto        &dataUnit       = atlasTileLayer.getDataUnit();
+  const size_t patchCount     = dataUnit.getPatchCount() > 0 ? dataUnit.getPatchCount() - 1 : 0;
+  for ( size_t patchIdx = 0; patchIdx < patchCount; ++patchIdx ) {
+    auto &patch = dataUnit.getPatchInformationData( patchIdx );
+    if ( getPatchType( atlasHeader.getType(), patch.getPatchMode() ) == RAW_PATCH ) {
+      metrics.gsPointCount += patch.getRawPatchDataUnit().getRawPointsMinus1() + 1;
+      metrics.rawPatchCount++;
+    }
+  }
+
+  addVideoMetrics( metrics, videoFrames.geometryReconstructed );
+  for ( auto &attribute : videoFrames.attributesReconstructed ) {
+    for ( auto &partition : attribute ) { addVideoMetrics( metrics, partition ); }
+  }
+  for ( auto &packedMap : videoFrames.packedReconstructed ) { addVideoMetrics( metrics, packedMap ); }
+
+  for ( size_t videoIdx = 0; videoIdx < hls.getVideoBitstreamCount(); ++videoIdx ) {
+    metrics.videoBytes += hls.getVideoBitstream( videoIdx ).size();
+  }
+  return true;
+}
+}  // namespace
 
 PCCGSEncoder::PCCGSEncoder() {}
 
@@ -48,6 +100,17 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                           SampleStreamV3CUnit           &ssvu,
                           std::vector<uint8_t>          &lodAssignment,
                           PCCLogger                     &logger ) {
+  if ( params.tierFlag_ < 0 || params.tierFlag_ > 2 ) {
+    std::cerr << "Invalid GS tier_flag: " << params.tierFlag_ << std::endl;
+    return -1;
+  }
+  if ( params.levelIdc_ > std::numeric_limits<uint8_t>::max() ||
+       ( params.levelIdc_ != 0 &&
+         !PCCGSConformance::isSupportedLevelIdc( static_cast<uint8_t>( params.levelIdc_ ) ) ) ) {
+    std::cerr << "Unsupported GS level_idc: " << params.levelIdc_ << std::endl;
+    return -1;
+  }
+
   // 1. Initialize high-level syntax
   if ( !hlsBuilder_.isInitialized() ) {
     hlsBuilder_.initialize( hls_, bitstreamStat_, params, adaptationParams );
@@ -88,29 +151,57 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   // 6. Encode videos
   videoEncoder_.encode( videoFrames, hls_, params, logger );
 #ifdef CONFORMANCE_TRACE
-  if ( !PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames, logger ) ) {
+  if ( !PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames,
+                                                      logger ) ) {
     return -1;
   }
 #endif
 
-  if ( params.levelIdc_ == 0 ) {
-    constexpr size_t GS_CTC_FRAME_RATE = 30;
-    int              selectedTierFlag  = params.tierFlag_;
-    const uint8_t frameLevelIdc =
-        PCCGSConformance::determineLevelIdc( hls_, videoFrames, GS_CTC_FRAME_RATE, selectedTierFlag );
-    if ( params.tierFlag_ == 2 ) { requiredTierFlag_ = requiredTierFlag_ || selectedTierFlag == 1; }
-    else { requiredTierFlag_ = params.tierFlag_ == 1; }
-    requiredLevelIdc_ = std::max( requiredLevelIdc_, frameLevelIdc );
-  } else {
-    const uint8_t requestedLevelIdc = PCCGSConformance::closestLevelIdc( params.levelIdc_ );
-    if ( params.levelIdc_ != requestedLevelIdc ) {
-      std::cout << "Requested levelIdc=" << params.levelIdc_ << " mapped to nearest GS levelIdc="
-                << static_cast<size_t>( requestedLevelIdc ) << std::endl;
-    }
-    requiredLevelIdc_ = std::max( requiredLevelIdc_, requestedLevelIdc );
-    requiredTierFlag_ = params.tierFlag_ == 1;
+  PCCGSFrameMetrics frameMetrics;
+  if ( !collectGsFrameMetrics( hls_, videoFrames, frameMetrics ) ) {
+    std::cerr << "Cannot measure GS level limits: VPS or atlas frame is unavailable." << std::endl;
+    return -1;
   }
-  auto &profile = hls_.getVpsList().front().getProfileTierLevel();
+  levelFrameWindow_.push_back( frameMetrics );
+  if ( levelFrameWindow_.size() > kGsWindowFrames ) { levelFrameWindow_.pop_front(); }
+  const std::vector<PCCGSFrameMetrics> windowFrames( levelFrameWindow_.begin(), levelFrameWindow_.end() );
+  PCCGSLevelMetrics                    levelMetrics;
+  if ( !PCCGSConformance::aggregateFrameMetrics( windowFrames, kGsFrameRate, levelMetrics ) ) {
+    std::cerr << "Cannot measure GS level limits for the current one-second window." << std::endl;
+    return -1;
+  }
+
+  uint8_t frameLevelIdc = 0;
+  bool    frameTierFlag = false;
+  if ( params.levelIdc_ == 0 ) {
+    if ( !PCCGSConformance::selectLevelIdc( levelMetrics, params.tierFlag_, frameLevelIdc, frameTierFlag ) ) {
+      std::cerr << "No FDIS D20 GS level/tier satisfies the measured one-second window." << std::endl;
+      return -1;
+    }
+  } else {
+    frameLevelIdc = static_cast<uint8_t>( params.levelIdc_ );
+    if ( params.tierFlag_ == 2 ) {
+      if ( PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, false ) ) {
+        frameTierFlag = false;
+      } else if ( PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, true ) ) {
+        frameTierFlag = true;
+      } else {
+        std::cerr << "GS content exceeds the explicitly requested level_idc " << static_cast<size_t>( frameLevelIdc )
+                  << " at both tiers." << std::endl;
+        return -1;
+      }
+    } else {
+      frameTierFlag = params.tierFlag_ == 1;
+      if ( !PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, frameTierFlag ) ) {
+        std::cerr << "GS content exceeds the explicitly requested level_idc/tier_flag." << std::endl;
+        return -1;
+      }
+    }
+  }
+
+  requiredLevelIdc_ = std::max( requiredLevelIdc_, frameLevelIdc );
+  requiredTierFlag_ = params.tierFlag_ == 2 ? requiredTierFlag_ || frameTierFlag : params.tierFlag_ == 1;
+  auto &profile     = hls_.getVpsList().front().getProfileTierLevel();
   profile.setLevelIdc( requiredLevelIdc_ );
   profile.setTierFlag( requiredTierFlag_ );
 

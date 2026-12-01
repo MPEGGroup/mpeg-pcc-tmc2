@@ -33,6 +33,7 @@
 
 #include "PCCGSHlsBuilder.h"
 #include "PCCGSEncoderConstant.h"
+#include "PCCGSConformance.h"
 #include "CameraModelInfo.h"
 #include <cmath>
 #include <cstdlib>
@@ -48,53 +49,40 @@ namespace {
 constexpr size_t ATLAS_COUNT                = 1;
 constexpr size_t ATLAS_INDEX                = 0;
 constexpr size_t MAP_COUNT_MINUS1           = 0;
-constexpr size_t TIER_FLAG                  = 0;
 constexpr size_t PROFILE_TOOLSET_IDC        = 2;
 constexpr size_t PROFILE_RECONSTRUCTION_IDC = 3;
-constexpr size_t LEVEL_IDC                  = 180;
 
-auto getProfileString( const std::string &configFile ) -> std::string {
+bool getProfileString( const std::string &configFile, std::string &profile ) {
   auto stream = std::ifstream{ configFile };
-  if ( !stream ) {
-    std::cerr << "ERROR: Cannot open encoder config file " << configFile << ".\n";
-    std::exit( -1 );
-  }
+  if ( !stream ) { return false; }
   auto line = std::string{};
   while ( std::getline( stream, line ) ) {
     auto substream = std::istringstream{ line.substr( 0, line.find( '#' ) ) };
     auto name      = std::string{};
     auto separator = std::string{};
     auto value     = std::string{};
-    if ( substream >> name >> separator >> value && name == "Profile" && separator == ":" ) { return value; }
+    if ( substream >> name >> separator >> value &&
+         ( ( name == "Profile" && separator == ":" ) || ( name == "ProfileIDC" && separator == "=" ) ) ) {
+      profile = value;
+      return true;
+    }
   }
-  std::cerr << "ERROR: Cannot find the Profile key in encoder config file " << configFile << ".\n";
-  std::exit( -1 );
+  return false;
 }
 
-// Detect the codec group IDC, assuming it is one of:
-//
-// 1: HEVC Main 10
-// 2: HEVC Main 4:4:4 10
-// 4: HEVC Main
-int detectCodecGroupIdc( const PCCGSEncoderParameters &params ) {
-#ifdef USE_FFMPEG_VIDEO_CODEC
-  // FFmpeg/Kvazaar configs have no HM Profile key; assume HEVC Main 10.
-  if ( params.videoCodecId_ == FFMPEG ) { return 1; }
-#endif
+bool detectCodecGroupIdc( const PCCGSEncoderParameters &params, uint8_t &profileCodecGroupIdc ) {
+  if ( PCCGSConformance::deriveProfileCodecGroupIdc( params.videoCodecId_, {}, profileCodecGroupIdc ) ) { return true; }
   auto configFiles = std::vector<std::string>{};
   if ( !params.packGeometry_ ) { configFiles.push_back( params.geometryVideoEncoderConfig_ ); }
   if ( !params.packAttributes_ ) { configFiles.push_back( params.attributeVideoEncoderConfig_ ); }
   if ( params.packGeometry_ || params.packAttributes_ ) { configFiles.push_back( params.packedVideoEncoderConfig_ ); }
-  auto main = true;
+  auto profiles = std::vector<std::string>{};
   for ( const auto &configFile : configFiles ) {
-    const auto profile = getProfileString( configFile );
-    if ( profile != "main" ) {
-      main = false;
-    } else if ( profile != "main10" ) {
-      return 2;
-    }
+    std::string profile;
+    if ( !getProfileString( configFile, profile ) ) { return false; }
+    profiles.push_back( profile );
   }
-  return main ? 4 : 1;
+  return PCCGSConformance::deriveProfileCodecGroupIdc( params.videoCodecId_, profiles, profileCodecGroupIdc );
 }
 }  // namespace
 
@@ -136,13 +124,26 @@ void PCCGSHlsBuilder::initializeV3CHls( PCCHighLevelSyntax            &hls,
   }
 
   // V3C profile/tier/level related parameters
-  auto &ptl = vps.getProfileTierLevel();
+  auto   &ptl                  = vps.getProfileTierLevel();
+  uint8_t profileCodecGroupIdc = 0;
+  if ( !detectCodecGroupIdc( params, profileCodecGroupIdc ) ) {
+    throw std::runtime_error(
+        "Cannot determine a supported profile_codec_group_idc from the selected video codec "
+        "and encoder profile configuration." );
+  }
+  if ( params.levelIdc_ > std::numeric_limits<uint8_t>::max() ) {
+    throw std::runtime_error( "The requested GS level_idc is not defined by FDIS D20." );
+  }
+  const uint8_t initialLevelIdc = params.levelIdc_ == 0 ? 30 : static_cast<uint8_t>( params.levelIdc_ );
+  if ( !PCCGSConformance::isSupportedLevelIdc( initialLevelIdc ) ) {
+    throw std::runtime_error( "The requested GS level_idc is not defined by FDIS D20." );
+  }
   ptl.setTierFlag( params.tierFlag_ == 1 );
-  ptl.setProfileCodecGroupIdc( detectCodecGroupIdc( params ) );
+  ptl.setProfileCodecGroupIdc( profileCodecGroupIdc );
   ptl.setProfileToolsetIdc( PROFILE_TOOLSET_IDC );
   ptl.setProfileReconstructionIdc( PROFILE_RECONSTRUCTION_IDC );
   ptl.setPriorityOrderEnableFlag( params.ptlPriorityOrderEnableFlag_ );
-  ptl.setLevelIdc( static_cast<uint8_t>( params.levelIdc_ == 0 ? 180 : params.levelIdc_ ) );
+  ptl.setLevelIdc( initialLevelIdc );
   ptl.setToolConstraintsPresentFlag( false );
 
   // geometry information

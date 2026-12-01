@@ -38,6 +38,16 @@ target_include_directories(
 target_link_libraries(test_gs_geometry_segment PRIVATE PccLibGSEncoder PccLibBitstreamReader)
 add_test(NAME gs_geometry_segment COMMAND test_gs_geometry_segment)
 
+add_executable(test_gs_ptl gs_ptl.cpp)
+target_include_directories(
+  test_gs_ptl PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSConformance/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibConformance/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include)
+target_link_libraries(test_gs_ptl PRIVATE PccLibGSConformance)
+add_test(NAME gs_ptl COMMAND test_gs_ptl)
+
 add_executable(test_decoded_hash_bytes decoded_hash_bytes.cpp)
 target_include_directories(
   test_decoded_hash_bytes PRIVATE

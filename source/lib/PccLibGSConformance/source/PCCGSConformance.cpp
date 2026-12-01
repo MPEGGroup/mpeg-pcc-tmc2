@@ -8,9 +8,16 @@
 #include "PCCGSMapGenerator.h"
 #include "PCCGSPatchInfo.h"
 #include "PCCConfigurationFileParser.h"
+#include <algorithm>
 #include <cstdint>
+#include <cctype>
+#include <limits>
 
 using namespace pcc;
+
+namespace {
+constexpr uint8_t kHevcMainCodecGroupIdc = 4;
+}
 
 void PCCGSConformance::check( const PCCConformanceParameters &params ) {
   std::cout << "GS conformance: shared V3C log and level checks" << std::endl;
@@ -18,217 +25,167 @@ void PCCGSConformance::check( const PCCConformanceParameters &params ) {
   conformance.check( params, 3 );
 }
 
-uint8_t PCCGSConformance::closestLevelIdc( size_t requestedLevelIdc ) {
-  if ( requestedLevelIdc == 180 ) { return 180; }
-  const size_t levelCount = sizeof( GSLevelIdcTable ) / sizeof( GSLevelIdcTable[0] );
-  uint8_t      closestIdc = GSLevelIdcTable[0];
-  size_t       closestDistance = requestedLevelIdc > closestIdc ? requestedLevelIdc - closestIdc
-                                                                 : closestIdc - requestedLevelIdc;
-  for ( size_t levelIndex = 1; levelIndex < levelCount; ++levelIndex ) {
-    const uint8_t candidateIdc = GSLevelIdcTable[levelIndex];
-    const size_t distance = requestedLevelIdc > candidateIdc ? requestedLevelIdc - candidateIdc
-                                                               : candidateIdc - requestedLevelIdc;
-    if ( distance < closestDistance ) {
-      closestIdc = candidateIdc;
-      closestDistance = distance;
+bool PCCGSConformance::deriveProfileCodecGroupIdc( PCCCodecId                      codecId,
+                                                   const std::vector<std::string> &profiles,
+                                                   uint8_t                        &profileCodecGroupIdc ) {
+  const auto normalizeProfile = []( std::string profile ) {
+    std::transform( profile.begin(), profile.end(), profile.begin(),
+                    []( unsigned char value ) { return static_cast<char>( std::tolower( value ) ); } );
+    profile.erase( std::remove_if( profile.begin(), profile.end(),
+                                   []( unsigned char value ) { return value == '-' || value == '_' || value == ' '; } ),
+                   profile.end() );
+    return profile;
+  };
+
+  switch ( codecId ) {
+#ifdef USE_JMAPP_VIDEO_CODEC
+    case JMAPP:
+#endif
+#ifdef USE_JMLIB_VIDEO_CODEC
+    case JMLIB:
+#endif
+    {
+      if ( profiles.empty() || std::any_of( profiles.begin(), profiles.end(), [&]( const std::string &profile ) {
+             const auto normalized = normalizeProfile( profile );
+             return normalized != "100" && normalized != "progressivehigh";
+           } ) ) {
+        return false;
+      }
+      profileCodecGroupIdc = CODEC_GROUP_AVC_PROGRESSIVE_HIGH;
+      return true;
     }
+#ifdef USE_VTMLIB_VIDEO_CODEC
+    case VTMLIB:
+#endif
+#ifdef USE_VVLIB_VIDEO_CODEC
+    case VVLIB:
+#endif
+      if ( profiles.empty() || std::any_of( profiles.begin(), profiles.end(), [&]( const std::string &profile ) {
+             const auto normalized = normalizeProfile( profile );
+             return normalized != "main10" && normalized != "auto";
+           } ) ) {
+        return false;
+      }
+      profileCodecGroupIdc = CODEC_GROUP_VVC_MAIN10;
+      return true;
+#ifdef USE_FFMPEG_VIDEO_CODEC
+    case FFMPEG: profileCodecGroupIdc = CODEC_GROUP_HEVC_MAIN10; return true;
+#endif
+#ifdef USE_HMAPP_VIDEO_CODEC
+    case HMAPP:
+#endif
+#ifdef USE_HMLIB_VIDEO_CODEC
+    case HMLIB:
+#endif
+    {
+      if ( profiles.empty() ) { return false; }
+      uint8_t detectedGroupIdc = 0;
+      for ( const auto &profile : profiles ) {
+        const auto normalized      = normalizeProfile( profile );
+        uint8_t    profileGroupIdc = 0;
+        if ( normalized == "main" ) {
+          profileGroupIdc = kHevcMainCodecGroupIdc;
+        } else if ( normalized == "main10" ) {
+          profileGroupIdc = CODEC_GROUP_HEVC_MAIN10;
+        } else if ( normalized == "main44410" ) {
+          profileGroupIdc = CODEC_GROUP_HEVC444;
+        } else {
+          return false;
+        }
+        if ( detectedGroupIdc != 0 && detectedGroupIdc != profileGroupIdc ) { return false; }
+        detectedGroupIdc = profileGroupIdc;
+      }
+      profileCodecGroupIdc = detectedGroupIdc;
+      return true;
+    }
+    default: return false;
   }
-  return closestIdc;
 }
 
-uint8_t PCCGSConformance::determineLevelIdc( PCCHighLevelSyntax &hls,
-                                             PCCGSVideoFrames &videoFrames,
-                                             size_t frameRate,
-                                             int &tierFlag ) {
-  constexpr uint8_t fallbackLevelIdc = 180;
-  if ( frameRate == 0 || hls.getAtlasTileLayerList().empty() || hls.getVpsList().empty() ) {
-    std::cout << "GS level selection unavailable: frameRate=" << frameRate
-              << ", atlasFrames=" << hls.getAtlasTileLayerList().size() << ", VPSs=" << hls.getVpsList().size()
-              << "; using legacy levelIdc=" << static_cast<size_t>( fallbackLevelIdc ) << std::endl;
-    if ( tierFlag == 2 ) { tierFlag = 0; }
-    return fallbackLevelIdc;
-  }
-  const bool autoTier = tierFlag == 2;
-  if ( tierFlag < 0 || tierFlag > 2 ) {
-    std::cerr << "GS level selection received invalid tierFlag=" << tierFlag << "; using tier 0.\n";
-    tierFlag = 0;
-  }
-  std::cout << "Determining GS level for frameRate=" << frameRate << ", atlasFrames=" << hls.getAtlasTileLayerList().size() << ", VPSs=" << hls.getVpsList().size() << std::endl;
-  const size_t atlasIndex = 0;
-  auto         &vps       = hls.getVpsList().front();
-  // Table H.13: Level limits for V-PCC GS and V-PCC GS Still profiles
-  auto& atglList = hls.getAtlasTileLayerList();
-  int maxFrameIndex = -1;
-  for (size_t i = 0; i < atglList.size(); i++) {
-    maxFrameIndex = std::max(maxFrameIndex, static_cast<int>(atglList[i].getHeader().getFrameIndex()));
-  }
-  int frameCount = maxFrameIndex + 1;
-  std::cout << "maxFrameIndex=" << maxFrameIndex << ", frameCount=" << frameCount << std::endl;
-  int maxGSPerFrame = 0;
-  int totalRawPatches = 0;
-  int totalGS = 0;
-  for(int frIdx = 0; frIdx <= maxFrameIndex; frIdx++) {
-    bool frameExists = false;
-    int GSPerFrame = 0;
-    int rawPatchesPerFrame = 0;
-    for (auto& atgl : atglList) {
-    auto        &ath        = atgl.getHeader();
-     if (static_cast<int>(ath.getFrameIndex()) == frIdx) {
-        frameExists = true;
-        auto& dataUnit = atgl.getDataUnit();
-        for(int p=0; p< dataUnit.getPatchCount(); p++) {
-          auto& patch = dataUnit.getPatchInformationData( p );
-          if ( getPatchType( ath.getType(), patch.getPatchMode() ) == RAW_PATCH ) {
-            GSPerFrame += patch.getRawPatchDataUnit().getRawPointsMinus1() + 1;
-            rawPatchesPerFrame++;
-          }
-        }
-      }
-    }
-    if (!frameExists) {
-      frameCount--;
-    } else {
-      std::cout << "Frame " << frIdx << ": GSPerFrame=" << GSPerFrame << ", rawPatchesPerFrame=" << rawPatchesPerFrame << std::endl;
-      maxGSPerFrame = std::max(maxGSPerFrame, GSPerFrame);
-      totalGS += GSPerFrame;
-      totalRawPatches += rawPatchesPerFrame;
-    }
-  }
-  int maxGSPerSecond = (totalGS / frameCount) * frameRate;
-  int maxRawPatchesPerSecond = (totalRawPatches / frameCount) * frameRate;
-  // Table H.14 - Video bitstream level limits for V-PCC GS and V-PCC GS Still profiles
-  auto        &ai         = vps.getAttributeInformation( atlasIndex );
-  int maxPictureSize = 0;
-  int totalLumaSamples = 0;
-  uint64_t aggregateBitrateKbps = 0;
-  const size_t levelCount = sizeof( GSLevelTable ) / sizeof( GSLevelTable[0] );
-  if ( vps.getVpsPackedVideoExtension().getPackedVideoPresentFlag( atlasIndex ) ) {
-    auto &packingInfo = vps.getVpsPackedVideoExtension().getPackingInformation( atlasIndex );
-    for ( uint8_t packedMapIndex = 0; packedMapIndex <= packingInfo.getPackedMapCountMinus1(); ++packedMapIndex ) {
-      auto& packedVideo = videoFrames.packedReconstructed[packedMapIndex];
-      int maxPictureSizePacked = 0;
-      for(auto &img : packedVideo) {
-        totalLumaSamples += static_cast<int>(img.getWidth() * img.getHeight());
-        maxPictureSizePacked = std::max(maxPictureSizePacked, static_cast<int>(img.getWidth() * img.getHeight()));
-      }
-      auto  videoType      = PCCVideoType( VIDEO_PACKED + packedMapIndex );
-      auto &videoBitstream = hls.getVideoBitstream( videoType );
-      const uint64_t bitrate = ( static_cast<uint64_t>( videoBitstream.size() ) * 8 / (double)frameCount ) * (frameRate / 1000.0);
-      std::cout << "Processing packed video bitstream for packedMapIndex=" << static_cast<int>(packedMapIndex)
-            << ", videoBitstream.size()=" << videoBitstream.size()
-            << " (" << bitrate
-                << " kbps), maxPictureSize=" << maxPictureSizePacked << std::endl;
-      maxPictureSize = std::max(maxPictureSize, maxPictureSizePacked);
-    }
-  }
-  if ( vps.getGeometryVideoPresentFlag( atlasIndex ) ) {
-    int maxPictureSizeGeo = 0;
-    for ( auto &img : videoFrames.geometryReconstructed ) {
-      totalLumaSamples += static_cast<int>(img.getWidth() * img.getHeight());
-      maxPictureSizeGeo = std::max(maxPictureSizeGeo, static_cast<int>(img.getWidth() * img.getHeight()));
-    }
-    auto  videoType      = PCCVideoType( VIDEO_GEOMETRY );
-    auto &videoBitstream = hls.getVideoBitstream( videoType );
-    const uint64_t bitrate = ( static_cast<uint64_t>( videoBitstream.size() ) * 8.0 / (double)frameCount ) * ((double)frameRate / 1000.0);
-    std::cout << "Processing geometry video bitstream, videoBitstream.size()=" << videoBitstream.size()
-              << " (" << bitrate << " kbps), maxPictureSize=" << maxPictureSizeGeo << std::endl;
-    maxPictureSize = std::max(maxPictureSize, maxPictureSizeGeo);
-  }
-  for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
-    const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
-    for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
-      if ( vps.getAttributeVideoPresentFlag( atlasIndex ) ) {
-        int maxPictureSizeAttr = 0;
-        for ( auto &img : videoFrames.attributesReconstructed[attributeIdx][partitionIdx] ) {
-          totalLumaSamples += static_cast<int>(img.getWidth() * img.getHeight());
-          maxPictureSizeAttr = std::max(maxPictureSizeAttr, static_cast<int>(img.getWidth() * img.getHeight()));
-        }
-        auto  videoType      = PCCVideoType( VIDEO_ATTRIBUTE + attributeIdx );
-        auto &videoBitstream = hls.getVideoBitstream( videoType );
-        const uint64_t bitrate = ( static_cast<uint64_t>( videoBitstream.size() ) * 8.0 / (double)frameCount ) * ((double)frameRate / 1000.0);
-        std::cout << "Processing attribute video bitstream for attributeIdx=" << attributeIdx
-            << ", partitionIdx=" << partitionIdx
-            << ", videoBitstream.size()=" << videoBitstream.size()
-            << " (" << bitrate
-                  << " kbps), maxPictureSize=" << maxPictureSizeAttr << std::endl;
-        maxPictureSize = std::max(maxPictureSize, maxPictureSizeAttr);
-      }
-    }
-  }
-  uint64_t totalVideoBytes = 0;
-  for ( size_t videoIndex = 0; videoIndex < hls.getVideoBitstreamCount(); ++videoIndex ) {
-    totalVideoBytes += hls.getVideoBitstream( videoIndex ).size();
-  }
-  const uint64_t bitrateDenominator = static_cast<uint64_t>( frameCount ) * 1000;
-  if ( bitrateDenominator > 0 ) {
-    const uint64_t bitrateNumerator = totalVideoBytes * 8 * frameRate;
-    aggregateBitrateKbps = ( bitrateNumerator + bitrateDenominator - 1 ) / bitrateDenominator;
-  }
-  std::cout << "Aggregate video bitrate: " << aggregateBitrateKbps << " kbps from " << totalVideoBytes
-            << " bytes across " << hls.getVideoBitstreamCount() << " streams" << std::endl;
-  int aggregateLumaSampleRate = ( ( totalLumaSamples / frameCount ) * frameRate );
-  std::cout << "Aggregate luma sample rate: " << aggregateLumaSampleRate << " samples/sec" << std::endl;
-  // Table H.15 - Level limits for V-PCC GS and V-PCC GS Still profiles
-  const size_t mapCount = vps.getMapCountMinus1( atlasIndex ) + 1;
-  const size_t attributeCount = ai.getAttributeCount();
-  int attributeDimension = 0;
-  for(int a=0; a < ai.getAttributeCount(); a++) {
-    attributeDimension = std::max(attributeDimension, ai.getAttributeDimensionMinus1( a ) + 1);
-  }
-  std::cout << "GS level selection inputs: frameRate=" << frameRate << ", GS/frame=" << maxGSPerFrame
-            << ", GS/sec=" << maxGSPerSecond << ", rawPatches/sec=" << maxRawPatchesPerSecond << ", maps=" << mapCount << ", attributes="
-            << attributeCount << ", attributeDimension=" << attributeDimension << std::endl;
+bool PCCGSConformance::aggregateFrameMetrics( const std::vector<PCCGSFrameMetrics> &frames,
+                                              uint64_t                              frameRate,
+                                              PCCGSLevelMetrics                    &metrics ) {
+  if ( frames.empty() || frameRate == 0 ) { return false; }
 
+  metrics                    = {};
+  uint64_t   gsPointCount    = 0;
+  uint64_t   rawPatchCount   = 0;
+  uint64_t   lumaSampleCount = 0;
+  uint64_t   videoBytes      = 0;
+  const auto addSaturated    = []( uint64_t lhs, uint64_t rhs ) {
+    return rhs > std::numeric_limits<uint64_t>::max() - lhs ? std::numeric_limits<uint64_t>::max() : lhs + rhs;
+  };
+  for ( const auto &frame : frames ) {
+    metrics.maxGSSize             = std::max( metrics.maxGSSize, frame.gsPointCount );
+    metrics.maxPictureSize        = std::max( metrics.maxPictureSize, frame.maxPictureSize );
+    metrics.mapCount              = std::max( metrics.mapCount, frame.mapCount );
+    metrics.attributeCount        = std::max( metrics.attributeCount, frame.attributeCount );
+    metrics.maxAttributeDimension = std::max( metrics.maxAttributeDimension, frame.maxAttributeDimension );
+    gsPointCount                  = addSaturated( gsPointCount, frame.gsPointCount );
+    rawPatchCount                 = addSaturated( rawPatchCount, frame.rawPatchCount );
+    lumaSampleCount               = addSaturated( lumaSampleCount, frame.lumaSampleCount );
+    videoBytes                    = addSaturated( videoBytes, frame.videoBytes );
+  }
+
+  const long double multiplier = static_cast<long double>( frameRate ) / frames.size();
+  const auto        scaleRate  = [&]( uint64_t value ) {
+    const long double rate = static_cast<long double>( value ) * multiplier;
+    return rate >= static_cast<long double>( std::numeric_limits<uint64_t>::max() )
+               ? std::numeric_limits<uint64_t>::max()
+               : static_cast<uint64_t>( std::ceil( rate ) );
+  };
+  metrics.maxGSPerSecond          = scaleRate( gsPointCount );
+  metrics.maxRawPatchesPerSecond  = scaleRate( rawPatchCount );
+  metrics.aggregateLumaSampleRate = scaleRate( lumaSampleCount );
+  const long double bitrateKbps   = static_cast<long double>( videoBytes ) * 8.0L * multiplier / 1000.0L;
+  metrics.aggregateBitrateKbps    = bitrateKbps >= static_cast<long double>( std::numeric_limits<uint64_t>::max() )
+                                        ? std::numeric_limits<uint64_t>::max()
+                                        : static_cast<uint64_t>( std::ceil( bitrateKbps ) );
+  return true;
+}
+
+bool PCCGSConformance::isSupportedLevelIdc( uint8_t levelIdc ) {
+  const size_t levelCount = sizeof( GSLevelIdcTable ) / sizeof( GSLevelIdcTable[0] );
+  return std::find( GSLevelIdcTable, GSLevelIdcTable + levelCount, levelIdc ) != GSLevelIdcTable + levelCount;
+}
+
+bool PCCGSConformance::levelFits( const PCCGSLevelMetrics &metrics, uint8_t levelIdc, bool tierFlag ) {
+  const size_t levelCount = sizeof( GSLevelIdcTable ) / sizeof( GSLevelIdcTable[0] );
+  const auto   levelIt    = std::find( GSLevelIdcTable, GSLevelIdcTable + levelCount, levelIdc );
+  if ( levelIt == GSLevelIdcTable + levelCount ) { return false; }
+
+  const size_t levelIndex   = static_cast<size_t>( levelIt - GSLevelIdcTable );
+  const size_t bitrateIndex = tierFlag ? MaxGSAggregateBitRateTier1 : MaxGSAggregateBitRateTier0;
+  return metrics.maxGSSize <= GSLevelTable[levelIndex][MaxGSSize] &&
+         metrics.maxGSPerSecond <= GSLevelTable[levelIndex][MaxGSPerSec] &&
+         metrics.maxRawPatchesPerSecond <= GSLevelTable[levelIndex][MaxGSRawPatchesPerSec] &&
+         metrics.maxPictureSize <= GSLevelTable[levelIndex][MaxGSPictureSize] &&
+         metrics.aggregateLumaSampleRate <= GSLevelTable[levelIndex][MaxGSAggregateLumaSr] &&
+         metrics.aggregateBitrateKbps <= GSLevelTable[levelIndex][bitrateIndex] &&
+         metrics.mapCount <= GSLevelTable[levelIndex][LevelMapCountGS] &&
+         metrics.attributeCount <= GSLevelTable[levelIndex][MaxGSNumAttributeCount] &&
+         metrics.maxAttributeDimension <= GSLevelTable[levelIndex][MaxGSNumAttributeDims];
+}
+
+bool PCCGSConformance::selectLevelIdc( const PCCGSLevelMetrics &metrics,
+                                       int                      requestedTierFlag,
+                                       uint8_t                 &levelIdc,
+                                       bool                    &tierFlag ) {
+  if ( requestedTierFlag < 0 || requestedTierFlag > 2 ) { return false; }
+  const size_t levelCount = sizeof( GSLevelIdcTable ) / sizeof( GSLevelIdcTable[0] );
   for ( size_t levelIndex = 0; levelIndex < levelCount; ++levelIndex ) {
-    const uint8_t candidateLevelIdc = GSLevelIdcTable[levelIndex];
-    // Table H.13
-    const bool maxGSFits = maxGSPerFrame <= GSLevelTable[levelIndex][MaxGSSize];
-    const bool maxGSPerSecondFits = maxGSPerSecond <= GSLevelTable[levelIndex][MaxGSPerSec];
-    const bool maxRawPatchesPerSecondFits = maxRawPatchesPerSecond <= GSLevelTable[levelIndex][MaxGSRawPatchesPerSec];
-    bool h13Fits = maxGSFits && maxGSPerSecondFits && maxRawPatchesPerSecondFits;
-    // Table H.14
-    const bool maxPictureSizeFits = maxPictureSize <= GSLevelTable[levelIndex][MaxGSPictureSize];
-    const bool maxAggregateLumaRateFits = aggregateLumaSampleRate <= GSLevelTable[levelIndex][MaxGSAggregateLumaSr];
-    const bool h14PictureLimitsFit = maxPictureSizeFits && maxAggregateLumaRateFits;
-    // Table H.15
-    const bool mapCountFits = mapCount <= GSLevelTable[levelIndex][LevelMapCountGS];
-    const bool attributeCountFits = attributeCount <= GSLevelTable[levelIndex][MaxGSNumAttributeCount];
-    const bool attributeDimensionFits = attributeDimension <= GSLevelTable[levelIndex][MaxGSNumAttributeDims];
-    bool h15Fits = mapCountFits && attributeCountFits && attributeDimensionFits;
-
-    std::cout << "Candidate levelIdc=" << static_cast<size_t>( candidateLevelIdc ) << "(" << (float)candidateLevelIdc/30.0 << ")" << std::endl
-              << " maxGSPerFrame=" << maxGSPerFrame << "<=" << GSLevelTable[levelIndex][MaxGSSize] << " " << ( maxGSFits ? "PASS" : "FAIL" )<< std::endl
-              << " maxGSPerSecond=" << maxGSPerSecond << "<=" << GSLevelTable[levelIndex][MaxGSPerSec] << " " << ( maxGSPerSecondFits ? "PASS" : "FAIL" )<< std::endl
-              << " maxRawPatchesPerSecond=" << maxRawPatchesPerSecond << "<=" << GSLevelTable[levelIndex][MaxGSRawPatchesPerSec] << " " << ( maxRawPatchesPerSecondFits ? "PASS" : "FAIL" )<< std::endl
-              << " maxPictureSize=" << maxPictureSize << "<=" << GSLevelTable[levelIndex][MaxGSPictureSize] << " " << ( maxPictureSizeFits ? "PASS" : "FAIL" )<< std::endl
-              << " aggregateLumaSampleRate=" << aggregateLumaSampleRate << "<=" << GSLevelTable[levelIndex][MaxGSAggregateLumaSr] << " " << ( maxAggregateLumaRateFits ? "PASS" : "FAIL" )<< std::endl
-              << " mapCount=" << mapCount << "<=" << GSLevelTable[levelIndex][LevelMapCountGS]  << " " << ( mapCountFits ? "PASS" : "FAIL" )<< std::endl
-              << " attributeCount=" << attributeCount << "<=" << GSLevelTable[levelIndex][MaxGSNumAttributeCount] << " " << ( attributeCountFits ? "PASS" : "FAIL" )<< std::endl
-              << " attributeDimension=" << attributeDimension << "<=" << GSLevelTable[levelIndex][MaxGSNumAttributeDims] << " " << ( attributeDimensionFits ? "PASS" : "FAIL" )<< std::endl
-              << std::endl;
-    if ( h13Fits && h14PictureLimitsFit && h15Fits ) {
-      const int firstTier = autoTier ? 0 : tierFlag;
-      const int lastTier = autoTier ? 1 : tierFlag;
-      for ( int candidateTier = firstTier; candidateTier <= lastTier; ++candidateTier ) {
-        const size_t bitrateLimitIndex =
-            candidateTier == 1 ? MaxGSAggregateBitRateTier1 : MaxGSAggregateBitRateTier0;
-        const bool bitrateFits = aggregateBitrateKbps <= GSLevelTable[levelIndex][bitrateLimitIndex];
-        std::cout << "  tierFlag=" << candidateTier << ", aggregateBitrate=" << aggregateBitrateKbps << "<="
-                  << GSLevelTable[levelIndex][bitrateLimitIndex] << " " << ( bitrateFits ? "PASS" : "FAIL" )
-                  << std::endl;
-        if ( bitrateFits ) {
-          tierFlag = candidateTier;
-          std::cout << "GS level selection: selected levelIdc=" << static_cast<size_t>( candidateLevelIdc )
-                    << ", tierFlag=" << tierFlag << std::endl;
-          return candidateLevelIdc;
-        }
+    const int firstTier = requestedTierFlag == 2 ? 0 : requestedTierFlag;
+    const int lastTier = requestedTierFlag == 2 ? 1 : requestedTierFlag;
+    for ( int tierIndex = firstTier; tierIndex <= lastTier; ++tierIndex ) {
+      const bool candidateTier = tierIndex != 0;
+      if ( levelFits( metrics, GSLevelIdcTable[levelIndex], candidateTier ) ) {
+        levelIdc = GSLevelIdcTable[levelIndex];
+        tierFlag = candidateTier;
+        return true;
       }
     }
   }
-  std::cout << "GS level selection failed: no supported level satisfies the measured limits; using legacy levelIdc="
-            << static_cast<size_t>( fallbackLevelIdc ) << std::endl;
-  if ( autoTier ) { tierFlag = 0; }
-  return fallbackLevelIdc;
+  return false;
 }
 
 namespace {
@@ -326,23 +283,26 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
     PatchParams patch;
     patch.patchType_             = RAW;
     patch.patchInAuxVideo_       = rawPatch.getPatchInAuxiliaryVideoFlag();
-    patch.patch2dPosX_           = rawPatch.get2dPosX();
-    patch.patch2dPosY_           = rawPatch.get2dPosY();
-    patch.patch2dSizeX_          = rawPatch.get2dSizeXMinus1() + 1;
-    patch.patch2dSizeY_          = rawPatch.get2dSizeYMinus1() + 1;
-    patch.patch3dOffsetU_        = rawPatch.get3dOffsetU() << rawShiftBits;
-    patch.patch3dOffsetV_        = rawPatch.get3dOffsetV() << rawShiftBits;
-    patch.patch3dOffsetD_        = rawPatch.get3dOffsetD() << rawShiftBits;
-    patch.patchRawPoints_        = rawPatch.getRawPointsMinus1() + 1;
-    patch.patchQtOffset_         = rawPatch.getShBitdepthDelta();
+    patch.patch2dPosX_                    = rawPatch.get2dPosX();
+    patch.patch2dPosY_                    = rawPatch.get2dPosY();
+    patch.patch2dSizeX_                   = rawPatch.get2dSizeXMinus1() + 1;
+    patch.patch2dSizeY_                   = rawPatch.get2dSizeYMinus1() + 1;
+    patch.patch3dOffsetU_                 = rawPatch.get3dOffsetU() << rawShiftBits;
+    patch.patch3dOffsetV_                 = rawPatch.get3dOffsetV() << rawShiftBits;
+    patch.patch3dOffsetD_                 = rawPatch.get3dOffsetD() << rawShiftBits;
+    patch.patchRawPoints_                 = rawPatch.getRawPointsMinus1() + 1;
+    patch.patchQtOffset_                  = rawPatch.getShBitdepthDelta();
     patch.aapsVpccGsExtensionPresentFlag_ = gsExtensionPresent;
     atlasPatchParams.push_back( patch );
     tilePatchParams[0].push_back( patch );
   }
 
-  auto &attributeInfo = vps.getAttributeInformation( 0 );
-  const size_t attributeCount = attributeInfo.getAttributeCount();
-  const size_t attributeDimension = attributeCount > 0 ? attributeInfo.getAttributeDimensionMinus1( 0 ) + 1 : 0;
+  auto        &attributeInfo      = vps.getAttributeInformation( 0 );
+  const size_t attributeCount     = attributeInfo.getAttributeCount();
+  size_t attributeDimension = 0;
+  for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
+    attributeDimension = std::max( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
+  }
   std::vector<uint8_t> atlasData;
   for ( size_t patchIndex = 0; patchIndex < atlasPatchParams.size(); ++patchIndex ) {
     codec.atlasPatchCommonByteString( atlasData, patchIndex, atlasPatchParams );

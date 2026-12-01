@@ -129,7 +129,7 @@ struct PCCGSEncoderParameters {
   bool encodeLinearOpacity_{};
 
   int  tierFlag_ = 0;  // 0: tier 0, 1: tier 1, 2: automatic
-  size_t levelIdc_ = 180;  // 0: select automatically
+  size_t levelIdc_ = 0;  // 0: select automatically
   bool ptlPriorityOrderEnableFlag_ = false;
 
   // Comma-separated AttributeTypeId integers controlling VPS/V3C attribute order.
