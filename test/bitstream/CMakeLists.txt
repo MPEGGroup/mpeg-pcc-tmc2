@@ -37,3 +37,11 @@ target_include_directories(
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSEncoder/include)
 target_link_libraries(test_gs_geometry_segment PRIVATE PccLibGSEncoder PccLibBitstreamReader)
 add_test(NAME gs_geometry_segment COMMAND test_gs_geometry_segment)
+
+add_executable(test_decoded_hash_bytes decoded_hash_bytes.cpp)
+target_include_directories(
+  test_decoded_hash_bytes PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include)
+target_link_libraries(test_decoded_hash_bytes PRIVATE PccLibCommon)
+add_test(NAME decoded_hash_bytes COMMAND test_decoded_hash_bytes)

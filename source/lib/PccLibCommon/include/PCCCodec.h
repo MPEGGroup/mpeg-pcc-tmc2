@@ -124,6 +124,7 @@ struct PatchParams {
       patch3dOffsetD_( 0 ),
       patch3dRangeD_( 1 ),
       patchProjectionID_( 0 ),
+      patch45DegreeMode_( 0 ),
       patchOrientationIndex_( 0 ),
       patchLoDScaleX_( 1 ),
       patchLoDScaleY_( 1 ),
@@ -153,6 +154,7 @@ struct PatchParams {
   int64_t             patch3dOffsetD_;
   int64_t             patch3dRangeD_;
   int64_t             patchProjectionID_;
+  int64_t             patch45DegreeMode_;
   int64_t             patchOrientationIndex_;
   int64_t             patchLoDScaleX_;
   int64_t             patchLoDScaleY_;

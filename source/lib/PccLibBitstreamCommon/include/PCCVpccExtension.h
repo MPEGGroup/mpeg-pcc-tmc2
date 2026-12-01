@@ -399,10 +399,10 @@ class GsDequantization {
   bool                                            scalePresentFlag_;
   float                                           minScale_[3];
   float                                           maxScale_[3];
-  bool                                            scaleSameNumQuantRegionMinus1_;
-  bool                                            scaleSameQuantRegionTransitionPoint_;
-  bool                                            scaleSameRegionStepSize_;
-  uint32_t                                        scaleNumQuantRegionMinus1_[3];
+  bool                                            scaleSameNumQuantRegionMinus1_{};
+  bool                                            scaleSameQuantRegionTransitionPoint_{};
+  bool                                            scaleSameRegionStepSize_{};
+  uint32_t                                        scaleNumQuantRegionMinus1_[3]{};
   std::vector<uint16_t>                           scaleQuantRegionTransitionPoint_[3];
   std::vector<uint16_t>                           scaleQuantRegionTransitionPointDelta_[3];
   std::vector<float>                              scaleRegionStepSize_[3];
