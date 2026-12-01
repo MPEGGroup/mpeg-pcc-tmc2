@@ -1,4 +1,5 @@
 #include "PCCGSConformance.h"
+#include "PCCV3CParameterSet.h"
 
 #include <limits>
 #include <stdexcept>
@@ -14,6 +15,43 @@ void require( bool condition ) {
 int main() {
   PCCGSLevelMetrics metrics;
   uint8_t           groupIdc = 0;
+  ProfileTierLevel  defaultPtl;
+  require( defaultPtl.getMaxDecodesIdc() == 15 );
+
+  V3CParameterSet vps;
+  vps.allocateAtlas();
+  vps.setGeometryVideoPresentFlag( 0, true );
+  vps.updateMaxDecodesIdc();
+  require( vps.getNumDecodes() == 1 );
+  require( vps.getProfileTierLevel().getMaxDecodesIdc() == 0 );
+  vps.setMapCountMinus1( 0, 1 );
+  vps.setMultipleMapStreamsPresentFlag( 0, true );
+  vps.updateMaxDecodesIdc();
+  require( vps.getNumDecodes() == 2 );
+  require( vps.getProfileTierLevel().getMaxDecodesIdc() == 1 );
+  vps.setMapCountMinus1( 0, 0 );
+  vps.setMultipleMapStreamsPresentFlag( 0, false );
+  vps.setAttributeVideoPresentFlag( 0, true );
+  auto &attributeInfo = vps.getAttributeInformation( 0 );
+  attributeInfo.setAttributeCount( 4 );
+  attributeInfo.allocate();
+  attributeInfo.setAttributeDimensionPartitionsMinus1( 0, 0 );
+  attributeInfo.setAttributeDimensionPartitionsMinus1( 1, 15 );
+  attributeInfo.setAttributeDimensionPartitionsMinus1( 2, 0 );
+  attributeInfo.setAttributeDimensionPartitionsMinus1( 3, 1 );
+  vps.updateMaxDecodesIdc();
+  require( vps.getNumDecodes() == 21 );
+  require( vps.getProfileTierLevel().getMaxDecodesIdc() == 8 );
+  attributeInfo.setAttributeDimensionPartitionsMinus1( 1, 26 );
+  vps.updateMaxDecodesIdc();
+  require( vps.getNumDecodes() == 32 );
+  require( vps.getProfileTierLevel().getMaxDecodesIdc() == 9 );
+  auto &packingInfo = vps.getVpsPackedVideoExtension().getPackingInformation( 0 );
+  packingInfo.setPackedMapCountMinus1( 1 );
+  vps.updateMaxDecodesIdc();
+  require( vps.getNumDecodes() == 34 );
+  require( vps.getProfileTierLevel().getMaxDecodesIdc() == 15 );
+
   require( PCCGSConformance::isSupportedLevelIdc( 30 ) );
   require( !PCCGSConformance::isSupportedLevelIdc( 31 ) );
   require( !PCCGSConformance::isSupportedLevelIdc( 180 ) );

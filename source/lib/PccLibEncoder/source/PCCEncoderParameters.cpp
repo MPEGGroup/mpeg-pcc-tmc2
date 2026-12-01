@@ -1543,4 +1543,5 @@ void PCCEncoderParameters::initializeContext( PCCContext &context ) {
       tile.setRefAfocList( context, 0 );
     }
   }
+  context.getVps().updateMaxDecodesIdc();
 }

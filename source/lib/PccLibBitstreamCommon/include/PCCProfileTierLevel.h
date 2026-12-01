@@ -49,7 +49,7 @@ class ProfileTierLevel {
       attributeTierFlag_( false ),        // For 23090-29
       attributeLevelIdc_( 0 ),            // For 23090-29
       priorityOrderEnableFlag_( false ),  // For 23090-5:2027
-      maxDecodesIdc_( 12 ),
+      maxDecodesIdc_( 15 ),
       levelIdc_( 0 ),
       numSubProfiles_( 0 ),
       extendedSubProfileFlag_( false ),

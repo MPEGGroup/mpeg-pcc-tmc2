@@ -204,6 +204,7 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   auto &profile     = hls_.getVpsList().front().getProfileTierLevel();
   profile.setLevelIdc( requiredLevelIdc_ );
   profile.setTierFlag( requiredTierFlag_ );
+  hls_.getVpsList().front().updateMaxDecodesIdc();
 
   // 7. Generate V3C units and finalize bitstream
   PCCBitstreamWriter bitstreamWriter;

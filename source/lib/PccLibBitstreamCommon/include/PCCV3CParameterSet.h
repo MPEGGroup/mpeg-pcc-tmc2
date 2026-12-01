@@ -130,6 +130,41 @@ class V3CParameterSet {
   uint8_t                  getExtensionType( uint8_t index ) { return vpsExtensionType_[index]; }
   VpsPackedVideoExtension &getVpsPackedVideoExtension() { return vpsPackedVideoExtension_; }
 
+  uint64_t getNumDecodes() {
+    uint64_t numDecodes = 0;
+    for ( size_t atlasIndex = 0; atlasIndex <= atlasCountMinus1_; ++atlasIndex ) {
+      const uint64_t numMapStreams =
+          static_cast<uint64_t>( mapCountMinus1_[atlasIndex] ) * multipleMapStreamsPresentFlag_[atlasIndex] + 1;
+      numDecodes += auxiliaryVideoPresentFlag_[atlasIndex] + occupancyVideoPresentFlag_[atlasIndex];
+      numDecodes += geometryVideoPresentFlag_[atlasIndex] * numMapStreams;
+      if ( attributeVideoPresentFlag_[atlasIndex] ) {
+        auto &attributeInformation = attributeInformation_[atlasIndex];
+        for ( size_t attributeIndex = 0; attributeIndex < attributeInformation.getAttributeCount(); ++attributeIndex ) {
+          numDecodes +=
+              numMapStreams * ( attributeInformation.getAttributeDimensionPartitionsMinus1( attributeIndex ) + 1 );
+        }
+      }
+      if ( vpsPackedVideoExtension_.getPackedVideoPresentFlag( atlasIndex ) ) {
+        auto &packingInformation = vpsPackedVideoExtension_.getPackingInformation( atlasIndex );
+        numDecodes += packingInformation.getPackedMapCountMinus1() + 1;
+      }
+    }
+    return numDecodes;
+  }
+
+  void updateMaxDecodesIdc() {
+    static constexpr uint8_t maxDecodesByIdc[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 };
+    const uint64_t           numDecodes        = getNumDecodes();
+    uint8_t                  maxDecodesIdc     = 15;
+    for ( uint8_t idc = 0; idc < sizeof( maxDecodesByIdc ) / sizeof( maxDecodesByIdc[0] ); ++idc ) {
+      if ( numDecodes <= maxDecodesByIdc[idc] ) {
+        maxDecodesIdc = idc;
+        break;
+      }
+    }
+    profileTierLevel_.setMaxDecodesIdc( maxDecodesIdc );
+  }
+
   void setV3CParameterSetId( uint32_t value ) { v3cParameterSetId_ = value; }
   void setAtlasCountMinus1( uint8_t value ) { atlasCountMinus1_ = value; }
   void setAtlasId( size_t index, uint16_t value ) { atlasId_[index] = value; }
