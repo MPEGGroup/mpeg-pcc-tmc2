@@ -3257,7 +3257,11 @@ void PCCBitstreamReader::gsGeometryPrediction( PCCBitstream &bitstream, GsGeomet
   int value;
   READ_CODE_DESC( value, 1, "GeometryPredictionEnableFlag" );
   gsGeometryPrediction.setGeometryPredictionEnableFlag( value );
-  READ_UVLC_DESC( value, "GeometryPredictionSegmentVal" );
+  if ( gsGeometryPrediction.getGeometryPredictionEnableFlag() ) {
+    READ_UVLC_DESC( value, "GeometryPredictionSegmentVal" );
+  } else {
+    value = 0;
+  }
   gsGeometryPrediction.setGeometryPredictionSegmentVal( value );
 }
 

@@ -235,6 +235,84 @@ static bool testLargeTransform() {
   return check( bitstream.read( 5 ) == 22, "SH transform alignment mismatch" );
 }
 
+static bool testGeometryPrediction() {
+  struct GeometryCase {
+    bool        enabled;
+    uint16_t    segmentValue;
+    std::string expectedBits;
+  };
+  const std::vector<GeometryCase> cases = {
+      { false, 0, "0" },
+      { false, 256, "0" },
+      { true, 0, "11" },
+      { true, 5, "100110" },
+      { true, 256, "100000000100000001" },
+  };
+  const std::string sentinel = "10110";
+  for ( const auto &test : cases ) {
+    for ( uint32_t offset : { 0u, 3u, 7u } ) {
+      GsGeometryPrediction source;
+      source.setGeometryPredictionEnableFlag( test.enabled );
+      source.setGeometryPredictionSegmentVal( test.segmentValue );
+      PCCBitstream written;
+      written.write( 0, offset );
+      PCCBitstreamWriter::gsGeometryPrediction( written, source );
+      appendBits( written, sentinel );
+      written.beginning();
+      written.read( offset );
+      for ( char bit : test.expectedBits + sentinel ) {
+        if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ),
+                     "Geometry prediction writer bit mismatch" ) )
+          return false;
+      }
+
+      PCCBitstream input;
+      input.write( 0, offset );
+      appendBits( input, test.expectedBits + sentinel );
+      input.beginning();
+      input.read( offset );
+      GsGeometryPrediction decoded;
+      decoded.setGeometryPredictionSegmentVal( 99 );
+      PCCBitstreamReader::gsGeometryPrediction( input, decoded );
+      if ( !check( decoded.getGeometryPredictionEnableFlag() == test.enabled &&
+                       decoded.getGeometryPredictionSegmentVal() == ( test.enabled ? test.segmentValue : 0 ) &&
+                       input.read( 5 ) == 22,
+                   "Geometry prediction reader value or alignment mismatch" ) )
+        return false;
+    }
+  }
+
+  const std::string fields =
+      "1"
+      "0000001"
+      "1"
+      "0"
+      "00000000"
+      "0";
+  AapsVpccGsExtension source;
+  source.setGeometryPredictionPresentFlag( true );
+  source.getGsGeometryPrediction().setGeometryPredictionSegmentVal( 256 );
+  PCCBitstream written;
+  PCCBitstreamWriter::aapsVpccGsExtension( written, source );
+  appendBits( written, sentinel );
+  written.beginning();
+  for ( char bit : fields + sentinel ) {
+    if ( !check( written.read( 1 ) == static_cast<uint32_t>( bit == '1' ),
+                 "AAPS geometry prediction writer bit mismatch" ) )
+      return false;
+  }
+  PCCBitstream input;
+  appendBits( input, fields + sentinel );
+  input.beginning();
+  AapsVpccGsExtension decoded;
+  decoded.getGsGeometryPrediction().setGeometryPredictionSegmentVal( 99 );
+  PCCBitstreamReader::aapsVpccGsExtension( input, decoded );
+  return check( decoded.getGeometryPredictionPresentFlag() &&
+                    !decoded.getGsGeometryPrediction().getGeometryPredictionEnableFlag() &&
+                    decoded.getGsGeometryPrediction().getGeometryPredictionSegmentVal() == 0 && input.read( 5 ) == 22,
+                "AAPS geometry prediction reader value or alignment mismatch" );
+}
+
 static bool testGsExtension() {
   const std::string fields =
       "1"
@@ -446,7 +524,7 @@ int main( int argc, char **argv ) {
   }
   return testImplicitMapping() && testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
                  testPrediction( 48, 47, "101111" ) && testAaps() && testAapsPrediction() && testLargeAapsCounts() &&
-                 testLargeTransform() && testGsExtension() && testAapsRbsp()
+                 testLargeTransform() && testGeometryPrediction() && testGsExtension() && testAapsRbsp()
              ? 0
              : 1;
 }

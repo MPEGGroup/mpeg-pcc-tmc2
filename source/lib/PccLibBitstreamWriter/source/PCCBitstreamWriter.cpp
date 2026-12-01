@@ -3116,7 +3116,7 @@ void PCCBitstreamWriter::gs2DTransform( PCCBitstream                       &bits
 void PCCBitstreamWriter::gsGeometryPrediction( PCCBitstream &bitstream, GsGeometryPrediction &gsgp ) {
   TRACE_BITSTREAM_IN( "%s", __func__ );
   WRITE_CODE( gsgp.getGeometryPredictionEnableFlag(), 1 );
-  WRITE_UVLC( gsgp.getGeometryPredictionSegmentVal() );
+  if ( gsgp.getGeometryPredictionEnableFlag() ) { WRITE_UVLC( gsgp.getGeometryPredictionSegmentVal() ); }
   TRACE_BITSTREAM_OUT( "%s", __func__ );
 }
 
