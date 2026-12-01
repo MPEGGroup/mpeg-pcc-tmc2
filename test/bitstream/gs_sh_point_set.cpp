@@ -362,6 +362,30 @@ static bool testForwardKltScaling() {
   return true;
 }
 
+static bool testInverseScalePowerTransformOrder() {
+  PCCPointSetGS cloud;
+  cloud.resize( 1 );
+  cloud.addScales();
+  cloud.getScales()[0] = GSScale( 0.25f, 0.5f, 0.81f );
+
+  PCCAdaptationParameters params;
+  params.computedScaleMin_            = { -2.0, 0.0, 2.0 };
+  params.computedScaleMax_            = { 2.0, 4.0, 6.0 };
+  params.computedScalePower_          = { 2.0, 2.0, 2.0 };
+  params.computedScaleScalingFactor_  = { 0.8, 0.9, 0.9 };
+
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.scalePowerInvTransform( cloud, params ), "Inverse scale power transform failed" ) )
+    return false;
+  const float expected[3] = { 0.5f, 4.0f * static_cast<float>( std::sqrt( 0.5 ) / 0.9 ), 6.0f };
+  for ( size_t k = 0; k < 3; ++k ) {
+    if ( !check( std::fabs( cloud.getScales()[0][k] - expected[k] ) < 0.00001f,
+                 "Inverse scale transform did not apply power before scaling" ) )
+      return false;
+  }
+  return true;
+}
+
 static bool testDefaultMappingWithoutDequantization() {
   PCCPointSet3 input;
   input.addSphericalHarmonics();
@@ -517,7 +541,7 @@ int main() {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
-       !testPartialPrediction() )
+       !testPartialPrediction() || !testInverseScalePowerTransformOrder() )
     return 1;
   for ( bool dequant : { false, true } )
     for ( bool mapping : { false, true } )

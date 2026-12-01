@@ -1361,7 +1361,7 @@ bool PCCAdaptation::scalePowerInvTransform( PCCPointSetGS &pointCloud, const PCC
     for ( int k = 0; k < 3; ++k ) {
       double power   = params.computedScalePower_[k];
       double scaling = params.computedScaleScalingFactor_[k];
-      double pwr     = std::pow( scale[k] / scaling, 1.0 / power );
+      double pwr     = std::pow( scale[k], 1.0 / power ) / scaling;
       pwr            = std::max( 0.0, std::min( 1.0, pwr ) );
       scale[k] =
           static_cast<float>( denormalizeFromUnit( pwr, params.computedScaleMin_[k], params.computedScaleMax_[k] ) );
