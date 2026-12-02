@@ -25,6 +25,15 @@ target_include_directories(
 target_link_libraries(test_gs_sh_point_set PRIVATE PccLibDecoder PccLibAdaptation PccLibCommon)
 add_test(NAME gs_sh_point_set COMMAND test_gs_sh_point_set)
 
+add_executable(test_gs_opacity_dequantization gs_opacity_dequantization.cpp)
+target_include_directories(
+  test_gs_opacity_dequantization PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include)
+target_link_libraries(test_gs_opacity_dequantization PRIVATE PccLibAdaptation PccLibCommon)
+add_test(NAME gs_opacity_dequantization COMMAND test_gs_opacity_dequantization)
+
 add_executable(test_gs_geometry_segment gs_geometry_segment.cpp)
 target_include_directories(
   test_gs_geometry_segment PRIVATE

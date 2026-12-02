@@ -1835,7 +1835,7 @@ bool PCCAdaptation::dequantizeOpacities( const PCCPointSet3            &input,
     int    M      = params.opacityNumRegionsMinus1_;
     double minLim = params.computedOpacityMin_;
     double maxLim = params.computedOpacityMax_;
-    stepSizes.reserve( M + 1 );
+    stepSizes.resize( M + 1 );
     uint32_t max_val = ( 1u << bitDepth ) - 1;
     if ( M > 0 ) {
       opRegion.tp_int.resize( M );
@@ -1864,7 +1864,7 @@ bool PCCAdaptation::dequantizeOpacities( const PCCPointSet3            &input,
       } else {
         int q_val      = qOpacity[0];
         int region_idx = 0;
-        while ( region_idx < M && q_val >= opRegion.tp_int[region_idx] ) { region_idx++; }
+        while ( region_idx < M && q_val > opRegion.tp_int[region_idx] ) { region_idx++; }
 
         double prev_idx  = ( region_idx > 0 ) ? opRegion.tp_int[region_idx - 1] : 0.0;
         double base_real = opRegion.region_start_real[region_idx];
