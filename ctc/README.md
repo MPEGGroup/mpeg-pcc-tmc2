@@ -93,7 +93,18 @@ Do not add coding overrides when generating the anchor. In particular, keep the 
 
 * `cfg/gs4/gs-pack-none.cfg` — do not pack maps.
 * `cfg/gs4/gs-pack-attributes.cfg` — pack attributes.
+* `cfg/gs4/gs-pack-attributes-dc.cfg` — split SH over three packed maps:
+  partition 0 (DC) shares map 0 with scale, opacity and rotation; partitions
+  1–8 use map 1; remaining partitions use map 2.
 * `cfg/gs4/gs-pack-all-in-one.cfg` — pack all maps.
+
+`attributeSHPartitionPackedMapIndex` assigns packed-map indices by SH partition,
+not by individual channel. Entries not supplied use `attributeColorPackedMapIndex`.
+For the two-map DC/AC split from issue #346, use
+`attributeSHPartitionPackedMapIndex: 0` and `attributeColorPackedMapIndex: 1`.
+Used map indices must be contiguous from zero. Reduced SH inputs use only their
+active partitions; unused trailing `packedMapColumnsCount` entries are ignored,
+and missing entries default to one column.
 
 For a custom run, a configuration value can be overridden on the command line after the `--config` arguments. Examples include:
 

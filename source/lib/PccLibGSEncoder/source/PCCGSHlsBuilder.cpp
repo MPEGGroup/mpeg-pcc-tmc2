@@ -822,8 +822,11 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
                    "not have to be of equal size.\n";
       std::exit( -1 );
     }
-    auto       packedRegionsPerMap = std::vector<uint8_t>{};
-    const auto countRegion = [&packedRegionsPerMap]( uint8_t packedMapIndex, uint8_t dimensionPartitionsCount ) {
+    auto       packedRegionsPerMap = std::vector<size_t>{};
+    const auto countRegion = [&packedRegionsPerMap]( int packedMapIndex, uint8_t dimensionPartitionsCount ) {
+      if ( packedMapIndex < 0 || packedMapIndex >= std::numeric_limits<uint8_t>::max() ) {
+        throw std::invalid_argument( "Packed map index must be in the range 0..254" );
+      }
       while ( packedMapIndex >= packedRegionsPerMap.size() ) { packedRegionsPerMap.push_back( 0 ); }
       packedRegionsPerMap[packedMapIndex] += dimensionPartitionsCount;
     };
@@ -833,16 +836,19 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     }
     if ( params.packAttributes_ ) {
       for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
-        uint8_t mapIdx =
-            static_cast<uint8_t>( params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ) ) );
-        for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel )
-          countRegion( mapIdx, ai.getAttributeDimensionPartitionsMinus1( attrIdx ) + 1 );
+        for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
+          const auto mapIdx = params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx );
+          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, 1 );
+        }
       }
     }
 
     if ( packedRegionsPerMap.empty() ) {
       std::cerr << "Video packing is enabled, but there are no packed regions.\n";
       exit( -1 );
+    }
+    for ( const auto count : packedRegionsPerMap ) {
+      if ( count == 0 ) { throw std::invalid_argument( "Packed map indices must be contiguous starting at zero" ); }
     }
     auto &vpe = vps.getVpsPackedVideoExtension();
 
@@ -878,7 +884,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
             auto &region = pin.addRegion();
             region.setTypeIdMinus2( V3C_AVD - 2 );
             region.setPackedMapIndex(
-                static_cast<uint8_t>( params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ) ) ) );
+                params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx ) );
             region.setAttrIndex( attrIdx );
             region.setAttrPartitionIndex( partIdx );
             if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
@@ -896,9 +902,11 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
       }
     }
 
-    // Ensure packedMapColumnsCount_ has an entry for every packed map (column tiling not used for per-LoD videos).
     std::vector<int> packedMapsColumnsCount = params.packedMapColumnsCount_;
-    while ( packedMapsColumnsCount.size() <= pin.getPackedMapCountMinus1() ) { packedMapsColumnsCount.push_back( 1 ); }
+    packedMapsColumnsCount.resize( packedRegionsPerMap.size(), 1 );
+    for ( const auto columns : packedMapsColumnsCount ) {
+      if ( columns <= 0 ) { throw std::invalid_argument( "Packed map column counts must be positive" ); }
+    }
 
     // LoD: populate packing_information LoD fields only when LoD regions were actually created
     // (i.e. explicit packing mode; implicit mode uses a single non-LoD region set).
@@ -924,10 +932,6 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
           pin.setPackedMapGridRowsMinus1( k, 0 );
         }
       } else {
-        if ( packedMapsColumnsCount.size() != pin.getPackedMapCountMinus1() + 1 ) {
-          std::cerr << "Expected packedMapColumnsCount with " << pin.getPackedMapCountMinus1() + 1 << " values\n";
-          exit( -1 );
-        }
         for ( uint8_t k = 0; k <= pin.getPackedMapCountMinus1(); ++k ) {
           for ( uint8_t j = 0; j <= pin.getConstituentFrameCountMinus1( k ); ++j ) {
             auto count = 0;

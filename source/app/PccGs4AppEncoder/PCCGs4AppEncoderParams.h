@@ -325,7 +325,11 @@ bool parseParameters( int                           argc,
     ( "attributeColorPackedMapIndex",
       encoderParams.attributeColorPackedMapIndex_,
       encoderParams.attributeColorPackedMapIndex_,
-      "Packed map index for texture or SH attribute" )
+      "Packed map index for texture and default for SH partitions" )
+    ( "attributeSHPartitionPackedMapIndex",
+      encoderParams.attributeSHPartitionPackedMapIndex_,
+      std::vector<int>{},
+      "Packed map index for each SH partition, comma-separated; remaining partitions use the default" )
     ( "packedMapColumnsCount",
       encoderParams.packedMapColumnsCount_,
       std::vector<int>{},

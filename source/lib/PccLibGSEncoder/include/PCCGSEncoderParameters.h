@@ -96,6 +96,7 @@ struct PCCGSEncoderParameters {
   int              attributeOpacityPackedMapIndex_{};
   int              attributeRotationPackedMapIndex_{};
   int              attributeColorPackedMapIndex_{ 1 };
+  std::vector<int> attributeSHPartitionPackedMapIndex_;
   std::vector<int> packedMapColumnsCount_{ 4, 4 };
 
   // Gaussian Splatting
@@ -157,10 +158,14 @@ struct PCCGSEncoderParameters {
   uint32_t vuiAnchorPointY_{};
   uint32_t vuiAnchorPointZ_{};
 
-  uint8_t getPackedMapIndexByAttributeTypeId( AttributeTypeId attrTypeId ) const {
+  int getPackedMapIndexByAttributeTypeId( AttributeTypeId attrTypeId, size_t partitionIdx = 0 ) const {
     switch ( attrTypeId ) {
-      case ATTR_TEXTURE:
-      case ATTR_SPHERICAL_HARMONICS: return attributeColorPackedMapIndex_;
+      case ATTR_TEXTURE: return attributeColorPackedMapIndex_;
+      case ATTR_SPHERICAL_HARMONICS:
+        if ( partitionIdx < attributeSHPartitionPackedMapIndex_.size() ) {
+          return attributeSHPartitionPackedMapIndex_[partitionIdx];
+        }
+        return attributeColorPackedMapIndex_;
       case ATTR_TRANSPARENCY: return attributeOpacityPackedMapIndex_;
       case ATTR_SCALE: return attributeScalePackedMapIndex_;
       case ATTR_ROTATION: return attributeRotationPackedMapIndex_;
@@ -210,6 +215,8 @@ struct PCCGSEncoderParameters {
     std::cout << "  " << field( "attributeOpacityPackedMapIndex" ) << attributeOpacityPackedMapIndex_ << "\n";
     std::cout << "  " << field( "attributeRotationPackedMapIndex" ) << attributeRotationPackedMapIndex_ << "\n";
     std::cout << "  " << field( "attributeColorPackedMapIndex" ) << attributeColorPackedMapIndex_ << "\n";
+    std::cout << "  " << field( "attributeSHPartitionPackedMapIndex" )
+              << printVec( attributeSHPartitionPackedMapIndex_ ) << "\n";
     std::cout << "  " << field( "packedMapColumnsCount" ) << printVec( packedMapColumnsCount_ ) << "\n";
     std::cout << "  " << field( "gsdTransform2dPresentFlag" ) << gsdTransform2dPresentFlag_ << "\n";
     std::cout << "  " << field( "dataAdaptiveShTransformEnabled" ) << dataAdaptiveShTransformEnabled_ << "\n";
