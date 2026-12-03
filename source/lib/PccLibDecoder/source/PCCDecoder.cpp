@@ -564,6 +564,7 @@ size_t PCCDecoder::decodeMultipleMapAttributePartitionVideo( DecoderContext &dc,
   auto &ai = dc.context.getVps().getAttributeInformation( dc.atlasIndex );
 
   int  attributeBitDepth = ai.getAttribute2dBitdepthMinus1( attrIndex ) + 1;
+  auto attributeTypeId   = ai.getAttributeTypeId( attrIndex );
   auto attributeCodecId =
       getCodedCodecId( dc.context, ai.getAttributeCodecId( attrIndex ), params_.videoDecoderAttributePath_ );
 
@@ -650,8 +651,8 @@ void PCCDecoder::decodeSingleMapAttributePartitionVideo( DecoderContext &dc, int
   auto attributeTypeId = ai.getAttributeTypeId( attrIndex );
 
   TRACE_PICTURE( "Attribute\n" );
-  TRACE_PICTURE( "AttrIdx = 0, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
-                 attrPartitionIndex, attributeTypeId );
+  TRACE_PICTURE( "AttrIdx = %d, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
+                 attrIndex, attrPartitionIndex, attributeTypeId );
   std::cout << "*******Video Decoding: Attribute ********" << std::endl;
 
   // Traditional decompression from separate attribute stream
@@ -682,6 +683,7 @@ void PCCDecoder::decodeAuxAttributePartition( DecoderContext &dc, int attrIndex,
        dc.context.getVps().getAuxiliaryVideoPresentFlag( dc.atlasIndex ) ) {
     std::cout << "*******Video Decoding: Aux Attribute ********" << std::endl;
     auto attributeIndex = static_cast<PCCVideoType>( VIDEO_ATTRIBUTE_RAW + attrPartitionIndex );
+    auto attributeTypeId = ai.getAttributeTypeId( attrIndex );
     TRACE_PICTURE( "Attribute\n" );
     TRACE_PICTURE( "AttrIdx = 0, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 1\n",
                    attrPartitionIndex, attributeTypeId );
@@ -1695,6 +1697,11 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
   for ( int j = 0; j < 16; j++ ) TRACE_HLS( "%02x", decMD5[j] );
   TRACE_HLS( "\n" );*/
   afpsApplicationByteString( highLevelAtlasData, asps, afps );
+  if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
+    auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
+    aapsCommonByteString( highLevelAtlasData, aaps );
+    aapsApplicationByteString( highLevelAtlasData, aaps );
+  }
   decMD5 = context.computeMD5( highLevelAtlasData.data(), highLevelAtlasData.size() );
   TRACE_HLS( "HLSMD5 = " );
   for ( int j = 0; j < 16; j++ ) TRACE_HLS( "%02x", decMD5[j] );
@@ -1724,6 +1731,13 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
     numEomPoints += tile.getTotalNumberOfEOMPoints();
     numRawPoints += tile.getTotalNumberOfRawPoints();
   }
+  auto &attributeInfo = vps.getAttributeInformation( 0 );
+  int attributeDimension = attributeInfo.getAttributeCount() > 0 ? attributeInfo.getAttributeDimensionMinus1( 0 ) + 1 : 0;
+  if ( vps.getProfileTierLevel().getProfileReconstructionIdc() == 3 ) {
+    for ( size_t attrIndex = 1; attrIndex < attributeInfo.getAttributeCount(); ++attrIndex ) {
+      attributeDimension = std::max( attributeDimension, int( attributeInfo.getAttributeDimensionMinus1( attrIndex ) ) + 1 );
+    }
+  }
   TRACE_ATLAS( "AtlasFrameIndex = %d\n", frameIndex );
   TRACE_ATLAS(
       "AtlasFrameOrderCntVal = %d,  AtlasFrameWidthMax =  %d, AtlasFrameHeightMax = %d, AtlasID = %d, "
@@ -1731,10 +1745,7 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
       "AtlasTotalNumProjPatches = %d, AtlasTotalNumRawPatches = %d, AtlasTotalNumEomPatches = %d, ",
       atlasFrameOrderCnt, asps.getFrameWidth(), asps.getFrameHeight(), vps.getAtlasId( 0 ),
       asps.getFrameWidth() * asps.getFrameHeight(), vps.getMapCountMinus1( 0 ) + 1,
-      vps.getAttributeInformation( 0 ).getAttributeCount(),
-      vps.getAttributeInformation( 0 ).getAttributeCount() > 0
-          ? vps.getAttributeInformation( 0 ).getAttributeDimensionMinus1( 0 ) + 1
-          : 0,
+      attributeInfo.getAttributeCount(), attributeDimension,
       afps.getAtlasFrameTileInformationRbsp().getNumTilesInAtlasFrameMinus1() + 1, numProjPatches, numRawPatches,
       numEomPatches );
   std::vector<uint8_t> atlasData;

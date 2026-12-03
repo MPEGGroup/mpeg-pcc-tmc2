@@ -64,6 +64,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
     params.enableShQuantization_ = dequant.getShPresentFlag();
     params.enableScaleQuantization_ = dequant.getScalePresentFlag();
     params.enableRotationQuantization_ = dequant.getRotationPresentFlag();
+    params.encodeLinearOpacity_ = ext.getLinearOpacityFlag();
     for ( size_t axis = 0; axis < 3; ++axis ) {
       params.computedPositionMin_[axis] = dequant.getMinPosition( axis );
       params.computedPositionMax_[axis] = dequant.getMaxPosition( axis );
@@ -78,7 +79,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
         for ( size_t region = 0; region < regionCount; ++region ) {
           params.opacityTransitionPoints_.push_back( dequant.getOpacityQuantRegionTransitionPoint( region ) );
         }
-        for ( size_t region = 0; region <= regionCount; ++region ) {
+        for ( size_t region = 0; region < regionCount; ++region ) {
           params.opacityStepSizes_.push_back( dequant.getOpacityRegionStepSize( region ) );
         }
       }
@@ -103,11 +104,12 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
               params.shTransitionPoints_.push_back( dequant.getQuantRegionTransitionPoint(
                   sharedPoint ? 0 : level, sharedPoint ? 0 : channel, region ) );
             }
-            for ( size_t region = 0; region <= regionCount; ++region ) {
+            for ( size_t region = 0; region < regionCount; ++region ) {
               params.shStepSizes_.push_back( dequant.getRegionStepSize(
                   sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
             }
           }
+          params.shStepSizes_.push_back( -1.0 );
         }
       }
     }
@@ -127,9 +129,10 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
           for ( size_t region = 0; region < regionCount; ++region ) {
             params.scaleTransitionPoints_.push_back( dequant.getScaleQuantRegionTransitionPoint( pointAxis, region ) );
           }
-          for ( size_t region = 0; region <= regionCount; ++region ) {
+          for ( size_t region = 0; region < regionCount; ++region ) {
             params.scaleStepSizes_.push_back( dequant.getScaleRegionStepSize( stepAxis, region ) );
           }
+          params.scaleStepSizes_.push_back( -1.0 );
         }
       }
     }

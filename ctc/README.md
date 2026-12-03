@@ -132,6 +132,25 @@ bin/PccAppDecoder \
 
 `--reconstructedDataPath` is a `printf`-style template for the reconstructed PLY files. Add `--keepIntermediateFiles=1 --debugPath=/output/debug` when decoder intermediates are needed. To decode selected LoD levels, pass a nonzero `--lodTargetLodMask` (a bit mask: `1` selects L0, `2` selects L1, `3` selects L0 and L1, and so on). Use `bin/PccAppDecoder --help` for all decoder arguments.
 
+### Conformance checks
+
+Build both applications with `-DCONFORMANCE_TRACE=ON`, then add
+`--checkConformance=1 --path=/output/results/1F/manwithfruit_tracked/r04/1F_manwithfruit_tracked_r04_`
+to the decoder command. The path is the common prefix before `enc_` and `dec_`
+in the conformance log names. Stage the encoder logs alongside the bitstream;
+decoder logs are written beside its input bitstream, independently of `--path`.
+
+GS post-adaptation checksums are generated before comparison, including when no
+reconstructed PLY output is requested. Picture logs describe coded videos, not
+the logical attributes unpacked from them. For the GS encoder's single-frame
+access units, aggregate video bitrate uses the maximum one-second sliding
+window at the configured conformance frame rate (`--fps`, default 30);
+shorter streams contribute their actual bytes without extrapolation.
+
+Existing simulation directories contain snapshots of the applications.
+Regenerate the jobs or explicitly use the rebuilt applications when checking
+changes.
+
 ### Supporting tools and objective evaluation
 
 The V-PCC GS anchor uses importance scores. For every source frame to be encoded, first add the COLMAP camera header to its PLY using `gstools` from MPEG GSC Tools:

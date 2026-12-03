@@ -394,18 +394,31 @@ bool generateConformancePointCloud( const PCCPointSet3                       &so
   auto &vps = hls.getVpsList().front();
   auto &ath = hls.getAtlasTileLayerList().back().getHeader();
   auto &attributeInfo = vps.getAttributeInformation( 0 );
+  auto &afps = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
+  auto &asps = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
+  auto &geometryPrediction = aaps.getAapsVpccGsExtension().getGsGeometryPrediction();
+  const bool predictionEnabled = geometryPrediction.getGeometryPredictionEnableFlag();
+  const uint64_t segmentSize = geometryPrediction.getGeometryPredictionSegmentSize();
+  const uint64_t geometryModulus = uint64_t{ 1 } << ( asps.getGeometry2dBitdepthMinus1() + 1 );
   const size_t frameIndex = ath.getFrameIndex();
   PCCPointSet3 reconstructed = source;
   size_t rawPointCount = 0;
 
   for ( const auto &patchInfo : patches ) {
     const auto &patch = patchInfo.patch;
+    uint64_t previousGeometry[3] = {};
     rawPointCount += patch.getNumberOfRawPoints();
     for ( size_t pointOffset = 0; pointOffset < patch.getNumberOfRawPoints(); ++pointOffset ) {
       const size_t pointIndex = patchInfo.pointsIndicesInPatch[pointOffset];
       const auto   getGeometry = [&]( size_t component ) {
-        return reconstructedMapValue( videoFrames, hls, V3C_GVD, 0, 0, patch.getLodMask(),
-                                      patchInfo.pointsPositionsIn2D[component][pointOffset] );
+        uint64_t value = reconstructedMapValue( videoFrames, hls, V3C_GVD, 0, 0, patch.getLodMask(),
+                                                patchInfo.pointsPositionsIn2D[component][pointOffset] );
+        if ( predictionEnabled && pointOffset % segmentSize != 0 ) {
+          value = ( previousGeometry[component] + value + geometryModulus - geometryModulus / 2 ) % geometryModulus;
+        }
+        previousGeometry[component] = value;
+        return value;
       };
       reconstructed.setPosition(
           pointIndex,
@@ -427,12 +440,17 @@ bool generateConformancePointCloud( const PCCPointSet3                       &so
       }
       const size_t channelCount = attributeInfo.getAttributePartitionChannelsMinus1( attributeIndex, partitionIndex ) + 1;
       for ( const auto &patchInfo : patches ) {
+        const uint16_t dcOffset = attributeType == ATTR_SPHERICAL_HARMONICS
+                                      ? getShDcOffset( attributeInfo.getAttribute2dBitdepthMinus1( attributeIndex ) + 1,
+                                                       patchInfo.patch.shBitdepthDelta_ )
+                                      : 0;
         for ( size_t pointOffset = 0; pointOffset < patchInfo.patch.getNumberOfRawPoints(); ++pointOffset ) {
           const size_t pointIndex = patchInfo.pointsIndicesInPatch[pointOffset];
           for ( size_t channel = 0; channel < channelCount; ++channel ) {
-            reconstructed.getAttribute( transferType, pointIndex )[channel] = reconstructedMapValue(
+            const int value = reconstructedMapValue(
                 videoFrames, hls, V3C_AVD, attributeIndex, partitionIndex, patchInfo.patch.getLodMask(),
               patchInfo.pointsPositionsIn2D[channel][pointOffset] );
+            reconstructed.getAttribute( transferType, pointIndex )[channel] = std::max( 0, value - dcOffset );
           }
         }
       }
@@ -449,9 +467,6 @@ bool generateConformancePointCloud( const PCCPointSet3                       &so
   logger.traceRecFrame( "AtlasFrameIndex = %zu\n MD5 checksum = ", frameIndex );
   for ( auto value : checksum ) { logger.traceRecFrame( "%02x", value ); }
   logger.traceRecFrame( "\n" );
-  auto &afps = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
-  auto &asps = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-  auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
   const auto adaptationParams = PCCAdaptation::deriveParameters( aaps, asps, attributeInfo );
   reconstructed.removeColors();
   if ( !reconstructed.hasOpacities() ) { reconstructed.addOpacities(); }

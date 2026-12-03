@@ -116,17 +116,19 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     for ( auto &video : frames.packedReconstructed ) { tracePictureVideo( logger, video ); }
   }
 
-  logger.tracePicture( "Geometry\nMapIdx = 0, AuxiliaryVideoFlag = 0\n" );
-  if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) { tracePictureVideo( logger, frames.geometryReconstructed ); }
+  if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) {
+    logger.tracePicture( "Geometry\nMapIdx = 0, AuxiliaryVideoFlag = 0\n" );
+    tracePictureVideo( logger, frames.geometryReconstructed );
+  }
 
-  auto &ai = vps.getAttributeInformation( ATLAS_INDEX );
-  for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
-    const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
-    for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
-      logger.tracePicture( "Attribute\n" );
-      logger.tracePicture( "AttrIdx = %zu, AttrPartIdx = %zu, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
-                           attributeIdx, partitionIdx, ai.getAttributeTypeId( attributeIdx ) );
-      if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
+  if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
+    auto &ai = vps.getAttributeInformation( ATLAS_INDEX );
+    for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
+      const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
+      for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
+        logger.tracePicture( "Attribute\n" );
+        logger.tracePicture( "AttrIdx = %zu, AttrPartIdx = %zu, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
+                             attributeIdx, partitionIdx, ai.getAttributeTypeId( attributeIdx ) );
         tracePictureVideo( logger, frames.attributesReconstructed[attributeIdx][partitionIdx] );
       }
     }

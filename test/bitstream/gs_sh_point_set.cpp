@@ -173,6 +173,40 @@ static bool testShDequantization() {
                 "SH dequantization used the wrong channel parameters" );
 }
 
+static bool testConformanceDequantizationParameters() {
+  AtlasAdaptationParameterSetRbsp aaps;
+  AtlasSequenceParameterSetRbsp asps;
+  AttributeInformation attributes;
+  auto &ext = aaps.getAapsVpccGsExtension();
+  ext.setDequantizationPresentFlag( true );
+  ext.setLinearOpacityFlag( true );
+  auto &dequant = ext.getGsDequantization();
+  dequant.setDequantizationType( 0 );
+  dequant.setShPresentFlag( true );
+  dequant.setShNumLvl( 1 );
+  dequant.setShNumChan( 0, 3 );
+  dequant.setShSameMinMaxFlag( false );
+  dequant.setShMultipleRegionsEnableFlag( true );
+  dequant.setShSameNumRegionMius1Flag( false );
+  dequant.setScalePresentFlag( true );
+  dequant.setScaleMultipleRegionsEnableFlag( true );
+  for ( int channel = 0; channel < 3; ++channel ) {
+    dequant.setMinSh( 0, channel, 0 );
+    dequant.setMaxSh( 0, channel, 100 );
+    dequant.setNumQuantRegionsMinus1( 0, channel, 1 );
+    dequant.setQuantRegionTransitionPoint( 0, channel, 0, 10 );
+    dequant.setRegionStepSize( 0, channel, 0, 2.5f );
+    dequant.setScaleNumQuantRegionsMinus1( channel, 1 );
+    dequant.setScaleQuantRegionTransitionPoint( channel, 0, 20 );
+    dequant.setScaleRegionStepSize( channel, 0, 0.5f );
+  }
+  const auto params = PCCAdaptation::deriveParameters( aaps, asps, attributes );
+  return check( params.encodeLinearOpacity_ &&
+                    params.shStepSizes_ == std::vector<double>( { 2.5, -1, 2.5, -1, 2.5, -1 } ) &&
+                    params.scaleStepSizes_ == std::vector<double>( { 0.5, -1, 0.5, -1, 0.5, -1 } ),
+                "Conformance adaptation read unsignalled final-region steps or omitted linear opacity" );
+}
+
 static bool testPartialPrediction() {
   PCCPointSetGS cloud;
   cloud.addSphericalHarmonics();
@@ -536,12 +570,16 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
   return true;
 }
 
-int main() {
+int main( int argc, char *argv[] ) {
+  if ( argc == 2 && std::string( argv[1] ) == "conformance-dequantization" ) {
+    return testConformanceDequantizationParameters() ? 0 : 1;
+  }
   for ( size_t count : { 1u, 4u, 16u } ) {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
-       !testPartialPrediction() || !testInverseScalePowerTransformOrder() )
+       !testConformanceDequantizationParameters() || !testPartialPrediction() ||
+       !testInverseScalePowerTransformOrder() )
     return 1;
   for ( bool dequant : { false, true } )
     for ( bool mapping : { false, true } )
