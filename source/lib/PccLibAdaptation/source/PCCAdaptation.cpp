@@ -1984,6 +1984,7 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
     if ( params.enableAdaptiveShQuantization_ && !getAdaptiveBitDepth( bitDepth, input, i, pointBitDepth ) ) {
       return false;
     }
+    const uint32_t pointMaxIndex = ( 1u << pointBitDepth ) - 1;
 
     for ( size_t l = 0; l < params.shCoefficientCount_; ++l ) {
       for ( int ch = 0; ch < 3; ++ch ) {
@@ -2004,7 +2005,7 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
             double q_vals    = ( sh[l][ch] - base_real ) / step_vec + prev_idx;
             if ( params.enableAdaptiveShQuantization_ ) { q_vals = q_vals / exp2( bitDepth - pointBitDepth ); }
             q_vals     = std::round( q_vals );
-            qSh[l][ch] = static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( max_index ), q_vals ) ) );
+            qSh[l][ch] = static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( pointMaxIndex ), q_vals ) ) );
           }
         } else {
           double norm = normalizeToUnit( sh[l][ch], params.computedShMin_[l][ch], params.computedShMax_[l][ch] );

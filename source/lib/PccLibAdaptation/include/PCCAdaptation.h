@@ -454,6 +454,7 @@ class PCCAdaptation {
   bool quantizePositions( const PCCPointSetGS &input, PCCPointSet3 &output, PCCAdaptationParameters &params );
 
   /// Quantize spherical harmonics (with optional RGB->YUV conversion)
+  /// Values saturate to each point's assigned bit depth, including non-uniform quantization.
   bool quantizeSphericalHarmonics( const PCCPointSetGS &input, PCCPointSet3 &output, PCCAdaptationParameters &params );
 
   /// Quantize opacity values

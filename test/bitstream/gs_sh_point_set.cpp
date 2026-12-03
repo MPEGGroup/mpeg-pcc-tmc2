@@ -131,6 +131,55 @@ static bool testAdaptation() {
                 "SH quantization did not preserve the count" );
 }
 
+static bool testAdaptiveNonuniformShQuantization( bool adaptive ) {
+  const float    values[]       = { -100.0f, 0.0f, 100.0f, 1022.0f, 1023.0f, 4096.0f };
+  const uint16_t expected[4][6] = {
+      { 0, 0, 100, 1022, 1023, 1023 }, { 0, 0, 50, 511, 511, 511 }, { 0, 0, 25, 255, 255, 255 }, { 0, 0, 0, 0, 0, 0 } };
+  PCCPointSetGS input;
+  input.addSphericalHarmonics();
+  input.resize( 24 );
+  input.setSphericalHarmonicsCount( 1 );
+  input.getQuantizationGroupIds().resize( 24 );
+  input.getQuantizationGroupBitDepthDeltas() = { 0, 1, 2, 10 };
+  for ( size_t group = 0; group < 4; ++group ) {
+    for ( size_t sample = 0; sample < 6; ++sample ) {
+      const size_t point                     = group * 6 + sample;
+      input.getQuantizationGroupIds()[point] = group;
+      for ( size_t channel = 0; channel < 3; ++channel ) {
+        input.getSphericalHarmonic( point )[0][channel] = values[sample];
+      }
+    }
+  }
+
+  PCCAdaptationParameters params;
+  params.shBitDepth_                     = 10;
+  params.enableAdaptiveShQuantization_   = adaptive;
+  params.enableShNonUniformQuantization_ = true;
+  params.shLimitMin_[0].fill( 0.0 );
+  params.shLimitMax_[0].fill( 1023.0 );
+  params.shNumRegionsMinus1_.assign( 3, 1 );
+  params.shTransitionPoints_.assign( 3, 512 );
+  params.shStepSizes_.assign( 6, 1.0 );
+  PCCPointSet3 quantized;
+  quantized.addSphericalHarmonics();
+  quantized.resize( input.getPointCount() );
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.quantizeSphericalHarmonics( input, quantized, params ),
+               "Nonuniform SH quantization failed" ) )
+    return false;
+  for ( size_t group = 0; group < 4; ++group ) {
+    for ( size_t sample = 0; sample < 6; ++sample ) {
+      for ( size_t channel = 0; channel < 3; ++channel ) {
+        if ( !check( quantized.getSphericalHarmonic( group * 6 + sample )[0][channel] ==
+                         expected[adaptive ? group : 0][sample],
+                     "Nonuniform SH quantization did not saturate to the point bit depth" ) )
+          return false;
+      }
+    }
+  }
+  return true;
+}
+
 static bool testShDequantization() {
   GsDequantization dequant;
   dequant.setShNumLvl( 2 );
@@ -571,6 +620,9 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
 }
 
 int main( int argc, char *argv[] ) {
+  if ( argc == 2 && std::string( argv[1] ) == "adaptive-nonuniform-sh" ) {
+    return testAdaptiveNonuniformShQuantization( false ) && testAdaptiveNonuniformShQuantization( true ) ? 0 : 1;
+  }
   if ( argc == 2 && std::string( argv[1] ) == "conformance-dequantization" ) {
     return testConformanceDequantizationParameters() ? 0 : 1;
   }
@@ -578,6 +630,7 @@ int main( int argc, char *argv[] ) {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
+       !testAdaptiveNonuniformShQuantization( false ) || !testAdaptiveNonuniformShQuantization( true ) ||
        !testConformanceDequantizationParameters() || !testPartialPrediction() ||
        !testInverseScalePowerTransformOrder() )
     return 1;
