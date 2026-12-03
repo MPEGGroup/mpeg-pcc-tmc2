@@ -52,6 +52,18 @@
 
 namespace pcc {
 
+void PCCAdaptation::loadRotationDequantizationParameters( GsDequantization        &dequant,
+                                                         PCCAdaptationParameters &params ) {
+  params.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
+  const size_t rotationDim                = params.rotQuaternionRepresentationType_ ? 4 : 3;
+  for ( size_t axis = 0; axis < rotationDim; ++axis ) {
+    const size_t rangeAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
+    const size_t index     = params.rotationRangeIndex( axis );
+    params.computedRotationMin_[index] = dequant.getMinRotation( rangeAxis );
+    params.computedRotationMax_[index] = dequant.getMaxRotation( rangeAxis );
+  }
+}
+
 PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
                                                          AtlasSequenceParameterSetRbsp &asps,
                                                          AttributeInformation &attributeInfo ) {
@@ -137,13 +149,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
       }
     }
     if ( params.enableRotationQuantization_ ) {
-      params.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
-      const size_t rotationDim = params.rotQuaternionRepresentationType_ ? 4 : 3;
-      for ( size_t axis = 0; axis < rotationDim; ++axis ) {
-        const size_t rangeAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
-        params.computedRotationMin_[axis] = dequant.getMinRotation( rangeAxis );
-        params.computedRotationMax_[axis] = dequant.getMaxRotation( rangeAxis );
-      }
+      loadRotationDequantizationParameters( dequant, params );
     }
     for ( size_t attribute = 0; attribute < attributeInfo.getAttributeCount(); ++attribute ) {
       const uint32_t bitDepth = attributeInfo.getAttribute2dBitdepthMinus1( attribute ) + 1;

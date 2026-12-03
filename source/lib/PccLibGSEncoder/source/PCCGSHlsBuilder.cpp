@@ -564,8 +564,9 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
     }
     dequant.setRotSameMinMaxFlag( rotSameMinMax );
     for ( int i = 0; i < rotDim; i++ ) {
-      dequant.setMinRotation( i, adaptationParams.computedRotationMin_[i] );
-      dequant.setMaxRotation( i, adaptationParams.computedRotationMax_[i] );
+      const size_t index = adaptationParams.rotationRangeIndex( i );
+      dequant.setMinRotation( i, adaptationParams.computedRotationMin_[index] );
+      dequant.setMaxRotation( i, adaptationParams.computedRotationMax_[index] );
     }
   }
   ext.setAdaptiveQuantizationEnableFlag( adaptationParams.enableAdaptiveShQuantization_ );

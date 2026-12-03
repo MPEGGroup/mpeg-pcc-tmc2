@@ -2285,12 +2285,7 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
           }
 
           if ( adaptationParams.enableRotationQuantization_ ) {
-            adaptationParams.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
-            int rotDim = adaptationParams.rotQuaternionRepresentationType_ ? 4 : 3;
-            for ( int i = 0; i < rotDim; i++ ) {
-              adaptationParams.computedRotationMin_[i] = dequant.getMinRotation( i );
-              adaptationParams.computedRotationMax_[i] = dequant.getMaxRotation( i );
-            }
+            PCCAdaptation::loadRotationDequantizationParameters( dequant, adaptationParams );
           }
 
           // Extract adaptation bit depths from attribute information (ISO/IEC 23090-5 H.13.3)

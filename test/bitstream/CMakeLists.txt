@@ -49,6 +49,19 @@ target_include_directories(
 target_link_libraries(test_gs_geometry_segment PRIVATE PccLibGSEncoder PccLibBitstreamReader)
 add_test(NAME gs_geometry_segment COMMAND test_gs_geometry_segment)
 
+add_executable(test_gs_rotation_ranges gs_rotation_ranges.cpp)
+target_include_directories(
+  test_gs_rotation_ranges PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamReader/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamWriter/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibVideoEncoder/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSEncoder/include)
+target_link_libraries(test_gs_rotation_ranges PRIVATE PccLibGSEncoder PccLibBitstreamReader)
+add_test(NAME gs_rotation_ranges COMMAND test_gs_rotation_ranges)
+
 add_executable(test_gs_sh_packing gs_sh_packing.cpp)
 target_include_directories(
   test_gs_sh_packing PRIVATE
