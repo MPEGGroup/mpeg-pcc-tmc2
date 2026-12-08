@@ -225,6 +225,9 @@ python3 ctc/gsc_parse_vpcc_results.py \
 ```
 
 The CSV can be compared with [the anchor results](anchor_results/VPCC-GS.csv) and used to populate the reporting template.
+Packed maps 0–3 have separate byte columns; `packed4plus_Byte` contains the
+combined bytes for all packed maps with index 4 or higher. Regenerate existing
+summary rows before combining them with the updated CSV header.
 
 To create a comparison workbook, use [gsc_csv2excel.py](gsc_csv2excel.py):
 
