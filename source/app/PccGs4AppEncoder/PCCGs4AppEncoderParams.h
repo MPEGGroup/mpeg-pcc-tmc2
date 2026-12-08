@@ -306,6 +306,10 @@ bool parseParameters( int                           argc,
       encoderParams.automaticPackedMaps_,
       encoderParams.automaticPackedMaps_,
       "Automatically assign regions to dimension-limited packed maps" )
+    ( "automaticPackedMapsCtcQpGroups",
+      encoderParams.automaticPackedMapsCtcQpGroups_,
+      encoderParams.automaticPackedMapsCtcQpGroups_,
+      "Separate SH and non-SH attributes into CTC QP groups in automatic packed maps" )
     ( "maxPackedMapWidth",
       encoderParams.maxPackedMapWidth_,
       encoderParams.maxPackedMapWidth_,
@@ -569,6 +573,13 @@ bool parseParameters( int                           argc,
       std::cerr << "Error: maximum packed map dimensions must be positive\n";
       return false;
     }
+  }
+  if ( encoderParams.automaticPackedMapsCtcQpGroups_ &&
+       ( !encoderParams.automaticPackedMaps_ || !encoderParams.packAttributes_ || encoderParams.packGeometry_ ||
+         encoderParams.packQP_.empty() || encoderParams.packQP_.size() > 2 ) ) {
+    std::cerr << "Error: automaticPackedMapsCtcQpGroups requires automatic attribute packing, no packed geometry, "
+                 "and one or two packQP values\n";
+    return false;
   }
 
   if ( encoderParams.tierFlag_ < 0 || encoderParams.tierFlag_ > 2 ) {

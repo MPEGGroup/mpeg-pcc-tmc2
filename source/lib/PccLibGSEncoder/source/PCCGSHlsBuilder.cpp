@@ -33,6 +33,7 @@
 
 #include "PCCGSHlsBuilder.h"
 #include "PCCGSEncoderConstant.h"
+#include "PCCGSPackedMap.h"
 #include "PCCGSConformance.h"
 #include "CameraModelInfo.h"
 #include <algorithm>
@@ -1120,6 +1121,9 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
   auto      &pin    = pve.getPackingInformation( ATLAS_INDEX );
 
   if ( params.automaticPackedMaps_ ) {
+    if ( params.automaticPackedMapsCtcQpGroups_ && ( params.packGeometry_ || !params.packAttributes_ ) ) {
+      throw std::invalid_argument( "CTC packed-map groups require attribute packing without packed geometry" );
+    }
     if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
       throw std::invalid_argument( "Automatic packed maps require positive dimensions and spatial packing" );
     }
@@ -1134,9 +1138,15 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     }
     std::vector<size_t> order( regionCount );
     for ( size_t i = 0; i < regionCount; ++i ) { order[i] = i; }
-    std::stable_sort( order.begin(), order.end(), [&pin]( size_t a, size_t b ) {
+    auto &attributes = vps.getAttributeInformation( ATLAS_INDEX );
+    std::stable_sort( order.begin(), order.end(), [&pin, &params, &attributes]( size_t a, size_t b ) {
       const auto &lhs = pin.getRegion( a );
       const auto &rhs = pin.getRegion( b );
+      if ( params.automaticPackedMapsCtcQpGroups_ ) {
+        const auto lhsGroup = getCtcPackedRegionGroup( lhs, attributes );
+        const auto rhsGroup = getCtcPackedRegionGroup( rhs, attributes );
+        if ( lhsGroup != rhsGroup ) { return lhsGroup < rhsGroup; }
+      }
       return std::make_tuple( lhs.getTypeIdMinus2(), lhs.getAttrIndex(), lhs.getAttrPartitionIndex(),
                               lhs.getRegionLodMask() ) < std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(),
                                                                           rhs.getAttrPartitionIndex(),
@@ -1147,10 +1157,23 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
       size_t x{}, y{}, rowHeight{}, count{};
     };
     std::vector<MapLayout> maps( 1 );
-    const size_t           columns     = useImplicitPacking ? std::min<size_t>( maxWidth / width, 256 ) : 0;
-    const size_t           layoutWidth = useImplicitPacking ? std::min( maxWidth, columns * width ) : maxWidth;
+    const size_t           columns       = useImplicitPacking ? std::min<size_t>( maxWidth / width, 256 ) : 0;
+    const size_t           layoutWidth   = useImplicitPacking ? std::min( maxWidth, columns * width ) : maxWidth;
+    bool                   firstRegion   = true;
+    CtcPackedMapGroup      previousGroup = CtcPackedMapGroup::nonSh;
     for ( const auto index : order ) {
-      auto        &region = pin.getRegion( index );
+      auto &region = pin.getRegion( index );
+      if ( params.automaticPackedMapsCtcQpGroups_ ) {
+        const auto group = getCtcPackedRegionGroup( region, attributes );
+        if ( !firstRegion && group != previousGroup ) {
+          if ( maps.size() >= MAX_NUM_ATTR_PARTITIONS ) {
+            throw std::invalid_argument( "Automatic packing exceeds the supported number of packed maps" );
+          }
+          maps.push_back( {} );
+        }
+        previousGroup = group;
+        firstRegion   = false;
+      }
       const size_t regionWidth =
           pin.getLodEnabledFlag() || atlasTiles_.size() > 1 ? size_t{ region.getWidthMinus1() } + 1 : width;
       const size_t regionHeight =

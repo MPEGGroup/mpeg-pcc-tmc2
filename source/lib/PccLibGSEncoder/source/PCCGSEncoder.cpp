@@ -102,6 +102,13 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                           SampleStreamV3CUnit           &ssvu,
                           std::vector<uint8_t>          &lodAssignment,
                           PCCLogger                     &logger ) {
+  if ( params.automaticPackedMapsCtcQpGroups_ &&
+       ( !params.automaticPackedMaps_ || !params.packAttributes_ || params.packGeometry_ || params.packQP_.empty() ||
+         params.packQP_.size() > 2 ) ) {
+    std::cerr << "CTC packed-map groups require automatic attribute packing, no packed geometry, "
+                 "and one or two packQP values." << std::endl;
+    return -1;
+  }
   if ( params.automaticPackedMaps_ ) {
     if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
       std::cerr << "Automatic packed maps require positive dimensions and spatial packing." << std::endl;
@@ -182,7 +189,12 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                                              patchResult.mapHeight );
 
   // 6. Encode videos
-  videoEncoder_.encode( videoFrames, hls_, params, logger );
+  try {
+    videoEncoder_.encode( videoFrames, hls_, params, logger );
+  } catch ( const std::invalid_argument &error ) {
+    std::cerr << "GS video encoding error: " << error.what() << std::endl;
+    return -1;
+  }
 #ifdef CONFORMANCE_TRACE
   if ( !PCCGSConformance::traceConformancePointCloud( inputPointCloud, patchResult.patches, hls_, videoFrames,
                                                       logger ) ) {

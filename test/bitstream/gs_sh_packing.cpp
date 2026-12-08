@@ -1,5 +1,6 @@
 #include "PCCGSHlsBuilder.h"
 #include "PCCGSMapGenerator.h"
+#include "PCCGSPackedMap.h"
 #include "PCCBitstream.h"
 
 #include <iostream>
@@ -149,6 +150,153 @@ static bool testAutomaticPacking( bool implicit, int maxWidth, size_t expectedMa
                      decoded.getAttrPartitionIndex() == region.getAttrPartitionIndex() &&
                      region.getTopLeftX() + 64 <= static_cast<size_t>( maxWidth ) && region.getTopLeftY() + 64 <= 128,
                  "Automatic packed region assignment or signaling is incorrect" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testAutomaticCtcGroups( bool implicit ) {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_            = true;
+  params.automaticPackedMapsCtcQpGroups_ = true;
+  params.implicitPacking_                = implicit;
+  params.maxPackedMapWidth_              = 64;
+  params.maxPackedMapHeight_             = 128;
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, 4 );
+  PCCGSHlsBuilder builder;
+  builder.updateVps( hls, 64, 64, params );
+  auto &vps        = hls.getVps();
+  auto &pve        = vps.getVpsPackedVideoExtension();
+  auto &pin        = pve.getPackingInformation( 0 );
+  auto &attributes = vps.getAttributeInformation( 0 );
+  if ( !check( pin.getPackedMapCountMinus1() + 1 == 4, "Expected two maps for each CTC group" ) ) return false;
+
+  PCCBitstream bits;
+  PCCBitstreamWriter::vpsPackedVideoExtension( pve, 2, vps, bits );
+  bits.beginning();
+  V3CParameterSet decodedVps;
+  decodedVps.setAtlasCountMinus1( 0 );
+  decodedVps.allocateAtlas();
+  auto &decodedPve = decodedVps.getVpsPackedVideoExtension();
+  PCCBitstreamReader::vpsPackedVideoExtension( decodedPve, 2, decodedVps, bits );
+  auto &decodedPin = decodedPve.getPackingInformation( 0 );
+
+  for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+    const auto &region  = pin.getRegion( i );
+    const auto &decoded = decodedPin.getRegion( i );
+    const bool  sh      = attributes.getAttributeTypeId( region.getAttrIndex() ) == ATTR_SPHERICAL_HARMONICS;
+    const auto  map     = region.getPackedMapIndex();
+    if ( !check( ( sh ? map >= 2 : map < 2 ) && decoded.getPackedMapIndex() == map &&
+                     decoded.getAttrIndex() == region.getAttrIndex() &&
+                     decoded.getAttrPartitionIndex() == region.getAttrPartitionIndex() &&
+                     region.getTopLeftX() + 64 <= 64 && region.getTopLeftY() + 64 <= 128,
+                 "CTC group layout or signaling is incorrect" ) )
+      return false;
+  }
+  for ( size_t map = 0; map < 4; ++map ) {
+    if ( !check( getCtcPackedMapQP( map, pin, attributes, { 17, 13 } ) == ( map < 2 ? 17 : 13 ) &&
+                     getCtcPackedMapQP( map, pin, attributes, { 5, -2 } ) == ( map < 2 ? 5 : -2 ) &&
+                     getCtcPackedMapQP( map, pin, attributes, { 4 } ) == 4,
+                 "CTC packed map QP is incorrect" ) )
+      return false;
+  }
+  auto &shRegion = pin.getRegion( 2 );
+  shRegion.setPackedMapIndex( 0 );
+  try {
+    getCtcPackedMapQP( 0, pin, attributes, { 17, 13 } );
+  } catch ( const std::invalid_argument & ) { return true; }
+  return check( false, "A mixed SH and non-SH map was accepted" );
+}
+
+static bool testCtcGroupsRejectGeometry() {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_            = true;
+  params.automaticPackedMapsCtcQpGroups_ = true;
+  params.packGeometry_                   = true;
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, 1 );
+  PCCGSHlsBuilder builder;
+  try {
+    builder.updateVps( hls, 64, 64, params );
+  } catch ( const std::invalid_argument & ) { return true; }
+  return check( false, "CTC grouped packing accepted packed geometry" );
+}
+
+static bool testCtcGroupsWithLod() {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_            = true;
+  params.automaticPackedMapsCtcQpGroups_ = true;
+  params.implicitPacking_                = false;
+  params.lodEnabled_                     = true;
+  params.lodSplitRatios_                 = { 1, 1 };
+  params.maxPackedMapWidth_              = 64;
+  params.maxPackedMapHeight_             = 128;
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, 4 );
+  PCCGSHlsBuilder builder;
+  builder.updateVps( hls, 64, 64, params );
+  auto &vps = hls.getVps();
+  auto &pin = vps.getVpsPackedVideoExtension().getPackingInformation( 0 );
+  for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+    auto &region = pin.getRegion( i );
+    region.setWidthMinus1( 63 );
+    region.setHeightMinus1( 31 );
+    region.setUnpackTopLeftY( region.getRegionLodMask() == 2 ? 32 : 0 );
+  }
+  builder.layoutPackedMapsHls( hls, params );
+  auto &attributes = vps.getAttributeInformation( 0 );
+  if ( !check( pin.getPackedMapCountMinus1() + 1 == 4, "Incorrect CTC LoD group map count" ) ) return false;
+  for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+    const auto &region = pin.getRegion( i );
+    const bool  sh     = attributes.getAttributeTypeId( region.getAttrIndex() ) == ATTR_SPHERICAL_HARMONICS;
+    if ( !check( getCtcPackedMapQP( region.getPackedMapIndex(), pin, attributes, { 17, 13 } ) == ( sh ? 13 : 17 ) &&
+                     region.getTopLeftX() + 64 <= 64 && region.getTopLeftY() + 32 <= 128,
+                 "CTC LoD region QP or dimensions are incorrect" ) )
+      return false;
+  }
+  return true;
+}
+
+static bool testCtcGroupsWithTiles() {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_            = true;
+  params.automaticPackedMapsCtcQpGroups_ = true;
+  params.maxPackedMapWidth_              = 64;
+  params.maxPackedMapHeight_             = 64;
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, 1 );
+  hls.allocateAtlasHLS( 1 );
+  hls.setAtlasIndex( 0 );
+  auto &asps = hls.addAtlasSequenceParameterSet( 0 );
+  asps.setGeometry2dBitdepthMinus1( 9 );
+  asps.setGeometry3dBitdepthMinus1( 17 );
+  auto &afps = hls.addAtlasFrameParameterSet( 0 );
+  afps.setAtlasSequenceParameterSetId( 0 );
+  std::vector<GSEncoderPatchInformation> patches( 2 );
+  for ( size_t i = 0; i < patches.size(); ++i ) {
+    patches[i].patch.u0_    = i * 64;
+    patches[i].patch.sizeU_ = 64;
+    patches[i].patch.sizeV_ = 64;
+    patches[i].patch.setNumberOfRawPoints( 1 );
+  }
+  PCCGSHlsBuilder builder;
+  builder.addAtlasFrame( hls, patches, 128, 64, params );
+  builder.updateVps( hls, 128, 64, params );
+  auto &vps        = hls.getVps();
+  auto &pve        = vps.getVpsPackedVideoExtension();
+  auto &pin        = pve.getPackingInformation( 0 );
+  auto &attributes = vps.getAttributeInformation( 0 );
+  if ( !check(
+           pin.getPackedMapCountMinus1() + 1 == 8 && pve.getImplicitPackingMode() == ImplicitPackingMode::explicit_mode,
+           "Incorrect CTC tiled group map count or packing mode" ) )
+    return false;
+  for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+    const auto &region = pin.getRegion( i );
+    const bool  sh     = attributes.getAttributeTypeId( region.getAttrIndex() ) == ATTR_SPHERICAL_HARMONICS;
+    if ( !check( getCtcPackedMapQP( region.getPackedMapIndex(), pin, attributes, { 17, 13 } ) == ( sh ? 13 : 17 ) &&
+                     region.getTileId() < 2 && region.getUnpackTopLeftX() == region.getTileId() * 64,
+                 "CTC tiled region group or tile is incorrect" ) )
       return false;
   }
   return true;
@@ -330,9 +478,12 @@ int main() {
     if ( !testInvalidMap( map ) ) return 1;
   }
   for ( bool implicit : { false, true } ) {
-    if ( !testAutomaticPacking( implicit, 128, 2, 4 ) || !testAutomaticPacking( implicit, 127, 4, 2 ) ) return 1;
+    if ( !testAutomaticPacking( implicit, 128, 2, 4 ) || !testAutomaticPacking( implicit, 127, 4, 2 ) ||
+         !testAutomaticCtcGroups( implicit ) )
+      return 1;
   }
-  if ( !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
+  if ( !testCtcGroupsRejectGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
+       !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
        !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) )
     return 1;
   return 0;

@@ -33,6 +33,7 @@
 
 #include "PCCGSVideoEncoder.h"
 #include "PCCGSEncoderConstant.h"
+#include "PCCGSPackedMap.h"
 #include "PCCVideoBitstream.h"
 #include "PCCVirtualVideoEncoder.h"
 #include <iostream>
@@ -102,13 +103,17 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     frames.packedReconstructed.resize( mapsCount );
 
     for ( size_t packedMapIndex = 0; packedMapIndex < mapsCount; packedMapIndex++ ) {
+      const auto qp = params.automaticPackedMapsCtcQpGroups_
+                          ? getCtcPackedMapQP( packedMapIndex, pin, vps.getAttributeInformation( ATLAS_INDEX ),
+                                               params.packQP_ )
+                          : getPackedVideoQP( packedMapIndex, params );
       if ( params.automaticPackedMaps_ ) {
         std::cout << "automatic packed map " << packedMapIndex
-                  << ": QP=" << getPackedVideoQP( packedMapIndex, params ) << std::endl;
+                  << ": QP=" << qp << std::endl;
       }
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
-                   frames.packedReconstructed[packedMapIndex], getPackedVideoQP( packedMapIndex, params ),
+                   frames.packedReconstructed[packedMapIndex], qp,
                    packedBitDepth,
                    params.packedVideoEncoderConfig_ );
     }

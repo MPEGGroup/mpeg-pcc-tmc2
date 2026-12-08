@@ -92,6 +92,7 @@ struct PCCGSEncoderParameters {
   bool             implicitPacking_{ true };  // m76092
   bool             temporalPacking_{};        // m76086
   bool             automaticPackedMaps_{};
+  bool             automaticPackedMapsCtcQpGroups_{};
   int              maxPackedMapWidth_{ 8192 };
   int              maxPackedMapHeight_{ 4096 };
   int              geometryPackedMapIndex_{};
@@ -214,6 +215,7 @@ struct PCCGSEncoderParameters {
     std::cout << "  " << field( "implicitPacking" ) << implicitPacking_ << "\n";
     std::cout << "  " << field( "temporalPacking" ) << temporalPacking_ << "\n";
     std::cout << "  " << field( "automaticPackedMaps" ) << automaticPackedMaps_ << "\n";
+    std::cout << "  " << field( "automaticPackedMapsCtcQpGroups" ) << automaticPackedMapsCtcQpGroups_ << "\n";
     std::cout << "  " << field( "maxPackedMapWidth" ) << maxPackedMapWidth_ << "\n";
     std::cout << "  " << field( "maxPackedMapHeight" ) << maxPackedMapHeight_ << "\n";
     std::cout << "  " << field( "geometryPackedMapIndex" ) << geometryPackedMapIndex_ << "\n";
