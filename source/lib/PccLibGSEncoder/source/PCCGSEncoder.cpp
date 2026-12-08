@@ -226,10 +226,6 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   }
 
   if ( !levelFits ) {
-    if ( params.automaticPackedMaps_ ) {
-      std::cerr << "Error: no requested GS level/tier satisfies the automatic packed map configuration." << std::endl;
-      return -1;
-    }
     if ( requiredLevelIdc_ != 255 ) {
       std::cerr << "WARNING: No requested GS level/tier satisfies the measured one-second window"
                 << " (splats/frame=" << levelMetrics.maxGSSize

@@ -35,7 +35,8 @@ counted as encoded, without repeating frames. `tierFlag` selects tier 0, tier 1,
 or automatic tier selection (0, 1, or 2).
 
 If no level fits the requested tier or an explicitly requested level is
-exceeded, encoding continues with a warning and `level_idc=255` (level 8.5).
+exceeded, encoding continues with a warning and `level_idc=255` (level 8.5),
+including when automatic packed maps are enabled.
 This is not an undefined level and does not establish GS profile conformance:
 D20 permits level 8.5 only for GS Still streams. Inspect the warning's measured
 limits before using the bitstream for conformance testing.
