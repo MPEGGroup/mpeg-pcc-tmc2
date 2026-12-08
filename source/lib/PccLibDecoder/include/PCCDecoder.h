@@ -131,7 +131,9 @@ class PCCDecoder : public PCCCodec {
                      PCCVideo<T, N>       &outputVideo,
                      const PackedRegion   &region,
                      size_t                frameCount,
-                     size_t                constituentFrameCount );
+                     size_t                constituentFrameCount,
+                     size_t                minimumWidth = 0,
+                     size_t                minimumHeight = 0 );
 
   // Returns true if the packed region should be unpacked given the current lodTargetLodMask_.
   bool isPackedRegionSelected( const PackingInformation &packingInfo, const PackedRegion &region ) const;

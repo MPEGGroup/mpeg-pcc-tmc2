@@ -619,7 +619,54 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
   return true;
 }
 
+static bool testPackedRegionExpansion() {
+  PCCDecoder decoder;
+  PCCVideoPacked first;
+  first.resize( 4 );
+  for ( size_t i = 0; i < 4; ++i ) {
+    first.getFrame( i ).resize( 4, 4, YUV420 );
+    first.getFrame( i ).set( static_cast<uint16_t>( 10 + i ) );
+  }
+  PCCVideoPacked second;
+  second.resize( 2 );
+  for ( size_t i = 0; i < 2; ++i ) {
+    second.getFrame( i ).resize( 4, 4, YUV420 );
+    second.getFrame( i ).set( static_cast<uint16_t>( 20 + i ) );
+  }
+  PackedRegion left;
+  left.setWidthMinus1( 3 );
+  left.setHeightMinus1( 3 );
+  left.setConstituentFrameIndex( 1 );
+  PackedRegion right;
+  right.setWidthMinus1( 3 );
+  right.setHeightMinus1( 3 );
+  right.setUnpackTopLeftX( 4 );
+  right.setUnpackTopLeftY( 2 );
+  PCCVideo<uint16_t, 3> output;
+  decoder.unpackRegion( first, output, left, 2, 2 );
+  decoder.unpackRegion( second, output, right, 2, 1 );
+  for ( size_t i = 0; i < 2; ++i ) {
+    auto &frame = output.getFrame( i );
+    if ( !check( frame.getWidth() == 8 && frame.getHeight() == 6 &&
+                     frame.getValue( 0, 0, 0 ) == 11 + i * 2 &&
+                     frame.getValue( 0, 4, 2 ) == 20 + i &&
+                     frame.getValue( 1, 0, 0 ) == 11 + i * 2 &&
+                     frame.getValue( 1, 2, 1 ) == 20 + i &&
+                     frame.getValue( 2, 3, 2 ) == 20 + i,
+                 "Packed-region expansion lost samples or used the wrong constituent frame" ) ) return false;
+  }
+  PCCVideo<uint16_t, 3> fullAtlas;
+  decoder.unpackRegion( first, fullAtlas, left, 1, 2, 12, 10 );
+  return check( fullAtlas.getWidth() == 12 && fullAtlas.getHeight() == 10 &&
+                    fullAtlas.getFrame( 0 ).getValue( 0, 0, 0 ) == 11 &&
+                    fullAtlas.getFrame( 0 ).getValue( 0, 11, 9 ) == 0,
+                "Unpacked region did not allocate and initialize the full atlas" );
+}
+
 int main( int argc, char *argv[] ) {
+  if ( argc == 2 && std::string( argv[1] ) == "packed-regions" ) {
+    return testPackedRegionExpansion() ? 0 : 1;
+  }
   if ( argc == 2 && std::string( argv[1] ) == "adaptive-nonuniform-sh" ) {
     return testAdaptiveNonuniformShQuantization( false ) && testAdaptiveNonuniformShQuantization( true ) ? 0 : 1;
   }
