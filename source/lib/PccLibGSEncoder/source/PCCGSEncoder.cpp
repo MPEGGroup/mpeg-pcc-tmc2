@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 
 using namespace pcc;
 
@@ -65,15 +66,16 @@ bool collectGsFrameMetrics( PCCHighLevelSyntax &hls, PCCGSVideoFrames &videoFram
                                                         attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
   }
 
-  auto        &atlasTileLayer = hls.getAtlasTileLayerList().back();
-  auto        &atlasHeader    = atlasTileLayer.getHeader();
-  auto        &dataUnit       = atlasTileLayer.getDataUnit();
-  const size_t patchCount     = dataUnit.getPatchCount() > 0 ? dataUnit.getPatchCount() - 1 : 0;
-  for ( size_t patchIdx = 0; patchIdx < patchCount; ++patchIdx ) {
-    auto &patch = dataUnit.getPatchInformationData( patchIdx );
-    if ( getPatchType( atlasHeader.getType(), patch.getPatchMode() ) == RAW_PATCH ) {
-      metrics.gsPointCount += patch.getRawPatchDataUnit().getRawPointsMinus1() + 1;
-      metrics.rawPatchCount++;
+  for ( auto &atlasTileLayer : hls.getAtlasTileLayerList() ) {
+    auto        &atlasHeader = atlasTileLayer.getHeader();
+    auto        &dataUnit    = atlasTileLayer.getDataUnit();
+    const size_t patchCount  = dataUnit.getPatchCount() > 0 ? dataUnit.getPatchCount() - 1 : 0;
+    for ( size_t patchIdx = 0; patchIdx < patchCount; ++patchIdx ) {
+      auto &patch = dataUnit.getPatchInformationData( patchIdx );
+      if ( getPatchType( atlasHeader.getType(), patch.getPatchMode() ) == RAW_PATCH ) {
+        metrics.gsPointCount += patch.getRawPatchDataUnit().getRawPointsMinus1() + 1;
+        metrics.rawPatchCount++;
+      }
     }
   }
 
@@ -146,19 +148,29 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   // 2. Generate patches (3D and 2D)
   auto patchResult = patchGenerator_.generate( inputPointCloud, lodAssignment, params, adaptationParams );
 
-  // 3. Add patch information to atlas HLS
-  hlsBuilder_.addAtlasFrame( hls_, patchResult.patches, params );
+  try {
+    // 3. Add patch information to atlas HLS
+    hlsBuilder_.addAtlasFrame( hls_, patchResult.patches, patchResult.mapWidth, patchResult.mapHeight, params );
 
-  // 4. Update VPS and ASPS based on map dimensions and packing settings
-  hlsBuilder_.updateVps( hls_, patchResult.mapWidth, patchResult.mapHeight, params );
-  hlsBuilder_.updateAsps( hls_, patchResult.mapWidth, patchResult.mapHeight, params );
+    // 4. Update VPS and ASPS based on map dimensions and packing settings
+    hlsBuilder_.updateVps( hls_, patchResult.mapWidth, patchResult.mapHeight, params );
+    hlsBuilder_.updateAsps( hls_, patchResult.mapWidth, patchResult.mapHeight, params );
+  } catch ( const std::invalid_argument &error ) {
+    std::cerr << "GS HLS layout error: " << error.what() << std::endl;
+    return -1;
+  }
 
   std::cout << "Number of points: " << inputPointCloud.getPointCount() << std::endl;
 
   // LoD: fill packed-region bboxes from atlas packing results, then generate maps.
   // Must run after updateVps() (regions exist) and before mapGenerator_.generate() (reads lodSourceBBoxes_)
   if ( params.lodEnabled_ && ( params.packGeometry_ || params.packAttributes_ ) ) {
-    fillPackingInfoForLoD( hls_, params );
+    try {
+      fillPackingInfoForLoD( hls_, params );
+    } catch ( const std::invalid_argument &error ) {
+      std::cerr << "GS packed-map layout error: " << error.what() << std::endl;
+      return -1;
+    }
   }
 
 #ifdef CONFORMANCE_TRACE

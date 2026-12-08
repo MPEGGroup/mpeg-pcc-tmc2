@@ -52,10 +52,20 @@ Automatic mode derives map indices and grid sizes instead of using the manual
 packed-map assignments and `packedMapColumnsCount`. Pictures are padded to
 64-sample boundaries and the HM library encoder checks its actual coded
 dimensions after configuration. The mode currently requires the HM library
-encoder, rejects temporal packing, and fails if a whole atlas component cannot
-fit. Explicit LoD packing uses the region bounds; LoD with implicit packing
-remains unsupported. The packed video configuration must specify a conforming
-video codec level.
+encoder and rejects temporal packing.
+
+If the atlas dimensions exceed the effective packed-picture limits, automatic
+mode can split the atlas into standard 64-sample-aligned tiles and pack each
+tile's geometry or attribute samples into bounded video pictures. Tile regions
+are explicitly signalled and associated with their atlas tile; this adds no
+bitstream syntax. A generated patch must fit wholly inside one tile. If the
+configured limits or patch layout do not permit such a partition, encoding
+fails with an error instead of splitting a patch or emitting an invalid stream.
+Automatic atlas tiling is not currently supported with LoD packing. LoD
+without tiling continues to use explicit region bounds; LoD with implicit
+packing remains unsupported. The packed video configuration must specify a
+conforming video codec level. GS trace hashes are currently not generated for
+multi-tile atlas frames.
 
 `packQP` supplies QPs in packed-map order. If there are more maps than QPs, the
 last supplied QP is reused. At least one QP is required. Layout and QPs are

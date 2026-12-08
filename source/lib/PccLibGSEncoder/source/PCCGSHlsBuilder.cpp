@@ -729,75 +729,188 @@ void PCCGSHlsBuilder::removeAtlasFrames( PCCHighLevelSyntax &hls ) { hls.getAtla
 
 void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls,
                                      std::vector<GSEncoderPatchInformation> &patches,
+                                     size_t                                  mapWidth,
+                                     size_t                                  mapHeight,
                                      const PCCGSEncoderParameters           &params ) {
-  int   tileIndex = 0;
-  int   tileId    = 0;
-  auto &afps      = hls.getAtlasFrameParameterSet( afpsParameterSetId_ );
-  auto &asps      = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-  auto &af        = hls.addAtlasTileLayer( frameIndex_, tileIndex );
-  auto &ath       = af.getHeader();
+  auto &afps = hls.getAtlasFrameParameterSet( afpsParameterSetId_ );
+  auto &asps = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  atlasTiles_.clear();
+  constexpr size_t tileAlignment = 64;
 
-  ath.setAtlasFrameParameterSetId( afps.getAtlasFrameParameterSetId() );
-  ath.setAtlasAdaptationParameterSetId( aapsParameterSetId_ );
-  ath.setId( tileId );
-  ath.setType( PCCTileType::I_TILE );
-  ath.setAtlasOutputFlag( true );
-  ath.setAtlasFrmOrderCntLsb( frameIndex_ );
-  ath.setPosMinDQuantizer( 0 );
-  ath.setPosDeltaMaxDQuantizer( 0 );
-  ath.setPatchSizeXinfoQuantizer( 0 );
-  ath.setPatchSizeYinfoQuantizer( 0 );
-  if ( afps.getRaw3dOffsetBitCountExplicitModeFlag() ) {
-    ath.setRaw3dOffsetAxisBitCountMinus1( params.raw3dOffsetAxisBitCountMinus1_ );
-  } else {
-    ath.setRaw3dOffsetAxisBitCountMinus1( params.geometryBitDepth3D_ - 1 - ( params.geometryBitDepth2D_ - 1 ) - 1 );
-  }
-  ath.setNumRefIdxActiveOverrideFlag( false );
-  ath.setRefAtlasFrameListSpsFlag( true );
-  ath.setRefAtlasFrameListIdx( 0 );
-
-  auto &atd = af.getDataUnit();
-  atd.setTileOrder( tileId );
-  auto &atdu = af.getDataUnit();
-
-  // eq. 25 and 26 in ISO/IEC 23090-5 4th edition
-  size_t RawShiftBits = asps.getGeometry2dBitdepthMinus1() + 1;
-  if ( afps.getRaw3dOffsetBitCountExplicitModeFlag() ) {
-    RawShiftBits = asps.getGeometry3dBitdepthMinus1() - ath.getRaw3dOffsetAxisBitCountMinus1();
-  }
-
-  auto RawShift = std::pow( 2, RawShiftBits );
-
-  for ( auto &patchInfo : patches ) {
-    const size_t rawShiftMask = ( size_t( 1 ) << RawShiftBits ) - 1;
-    if ( ( patchInfo.patch.u1_ | patchInfo.patch.v1_ | patchInfo.patch.d1_ ) & rawShiftMask ) {
-      std::cerr << "Error: raw patch 3D offset is not a multiple of 2^" << RawShiftBits << std::endl;
-      std::exit( -1 );
+  if ( params.automaticPackedMaps_ && ( params.packGeometry_ || params.packAttributes_ ) ) {
+    const size_t maxWidth  = static_cast<size_t>( params.maxPackedMapWidth_ ) / tileAlignment * tileAlignment;
+    const size_t maxHeight = static_cast<size_t>( params.maxPackedMapHeight_ ) / tileAlignment * tileAlignment;
+    if ( maxWidth == 0 || maxHeight == 0 ) {
+      throw std::invalid_argument( "Automatic atlas tiling requires limits of at least 64 samples" );
     }
-    auto &pid = atdu.addPatchInformationData( 1 );
-    pid.setTileOrder( tileId );
-    pid.setPatchIndex( atdu.getPatchInformationData().size() - 1 );
-    auto &rpdu = pid.getRawPatchDataUnit();
-    rpdu.setPatchIndex( atdu.getPatchInformationData().size() - 1 );
-    rpdu.setFrameIndex( frameIndex_ );
-    rpdu.setTileOrder( tileId );
-    rpdu.setPatchInAuxiliaryVideoFlag( false );
-    rpdu.set2dPosX( patchInfo.patch.u0_ );
-    rpdu.set2dPosY( patchInfo.patch.v0_ );
-    rpdu.set2dSizeXMinus1( patchInfo.patch.sizeU_ - 1 );
-    rpdu.set2dSizeYMinus1( patchInfo.patch.sizeV_ - 1 );
-    rpdu.set3dOffsetU( patchInfo.patch.u1_ / RawShift );
-    rpdu.set3dOffsetV( patchInfo.patch.v1_ / RawShift );
-    rpdu.set3dOffsetD( patchInfo.patch.d1_ / RawShift );
-    rpdu.setRawPointsMinus1( patchInfo.patch.getNumberOfRawPoints() - 1 );
-    rpdu.setShBitdepthDelta( patchInfo.patch.shBitdepthDelta_ );
+    if ( mapWidth == 0 || mapHeight == 0 || mapWidth > 65535 || mapHeight > 65535 ) {
+      throw std::invalid_argument( "Automatic atlas tiling exceeds the supported atlas dimensions" );
+    }
+
+    std::vector<size_t> columnWidths;
+    std::vector<size_t> rowHeights;
+    for ( size_t left = 0; left < mapWidth; ) {
+      const size_t extent = std::min( maxWidth, mapWidth - left );
+      columnWidths.push_back( extent );
+      left += extent;
+    }
+    for ( size_t top = 0; top < mapHeight; ) {
+      const size_t extent = std::min( maxHeight, mapHeight - top );
+      rowHeights.push_back( extent );
+      top += extent;
+    }
+    const bool requiresTiling = columnWidths.size() > 1 || rowHeights.size() > 1;
+    if ( requiresTiling && ( params.lodEnabled_ || params.lodSplitRatios_.size() >= 2 ) ) {
+      throw std::invalid_argument( "Automatic atlas tiling is not supported with LoD packing" );
+    }
+    if ( requiresTiling && ( mapWidth % tileAlignment != 0 || mapHeight % tileAlignment != 0 ) ) {
+      throw std::invalid_argument( "Automatic atlas tiling requires atlas dimensions aligned to 64 samples" );
+    }
+    if ( requiresTiling ) {
+      for ( const auto width : columnWidths ) {
+        if ( width < tileAlignment || width % tileAlignment != 0 ) {
+          throw std::invalid_argument( "Automatic atlas tiling cannot form valid 64-sample tile columns" );
+        }
+      }
+      for ( const auto height : rowHeights ) {
+        if ( height < tileAlignment || height % tileAlignment != 0 ) {
+          throw std::invalid_argument( "Automatic atlas tiling cannot form valid 64-sample tile rows" );
+        }
+      }
+    }
+
+    if ( columnWidths.size() * rowHeights.size() > 256 ) {
+      throw std::invalid_argument( "Automatic atlas tiling exceeds the 256-tile limit" );
+    }
+    size_t top = 0;
+    for ( size_t row = 0; row < rowHeights.size(); ++row ) {
+      size_t left = 0;
+      for ( size_t col = 0; col < columnWidths.size(); ++col ) {
+        atlasTiles_.push_back( { left, top, columnWidths[col], rowHeights[row] } );
+        left += columnWidths[col];
+      }
+      top += rowHeights[row];
+    }
+
+    if ( requiresTiling ) {
+      std::cout << "Automatic atlas tiling uses " << atlasTiles_.size()
+                << " standard atlas tiles; implicit packing is switched to explicit." << std::endl;
+    }
+    for ( auto &patchInfo : patches ) {
+      const size_t patchLeft = patchInfo.patch.u0_;
+      const size_t patchTop  = patchInfo.patch.v0_;
+      if ( patchLeft > mapWidth || patchTop > mapHeight || patchInfo.patch.sizeU_ > mapWidth - patchLeft ||
+           patchInfo.patch.sizeV_ > mapHeight - patchTop ) {
+        throw std::invalid_argument( "A generated patch lies outside the atlas dimensions" );
+      }
+      const size_t patchRight  = patchLeft + patchInfo.patch.sizeU_;
+      const size_t patchBottom = patchTop + patchInfo.patch.sizeV_;
+      bool         assigned    = false;
+      for ( size_t tileId = 0; tileId < atlasTiles_.size(); ++tileId ) {
+        const auto &tile = atlasTiles_[tileId];
+        if ( patchLeft >= tile.x && patchTop >= tile.y && patchRight <= tile.x + tile.width &&
+             patchBottom <= tile.y + tile.height ) {
+          patchInfo.patch.tileIndex_ = tileId;
+          assigned                   = true;
+          break;
+        }
+      }
+      if ( !assigned ) {
+        throw std::invalid_argument( "Automatic atlas tiling cannot preserve a generated patch within one tile" );
+      }
+    }
+
+    if ( requiresTiling ) {
+      AtlasFrameTileInformationRbsp afti;
+      afti.setSingleTileInAtlasFrameFlag( false );
+      afti.setUniformPartitionSpacingFlag( false );
+      afti.setNumPartitionColumnsMinus1( static_cast<uint32_t>( columnWidths.size() - 1 ) );
+      afti.setNumPartitionRowsMinus1( static_cast<uint32_t>( rowHeights.size() - 1 ) );
+      for ( size_t col = 0; col + 1 < columnWidths.size(); ++col ) {
+        afti.setPartitionColumnWidthMinus1( col, static_cast<uint32_t>( columnWidths[col] / tileAlignment - 1 ) );
+      }
+      for ( size_t row = 0; row + 1 < rowHeights.size(); ++row ) {
+        afti.setPartitionRowHeightMinus1( row, static_cast<uint32_t>( rowHeights[row] / tileAlignment - 1 ) );
+      }
+      afti.setSinglePartitionPerTileFlag( true );
+      afti.setNumTilesInAtlasFrameMinus1( static_cast<uint32_t>( atlasTiles_.size() - 1 ) );
+      afps.setAtlasFrameTileInformationRbsp( afti );
+    }
+  }
+  if ( atlasTiles_.empty() ) { atlasTiles_.push_back( { 0, 0, mapWidth, mapHeight } ); }
+  for ( auto &patchInfo : patches ) {
+    if ( patchInfo.patch.tileIndex_ >= atlasTiles_.size() ) { patchInfo.patch.tileIndex_ = 0; }
   }
 
-  // end patch
-  atdu.addPatchInformationData( 14 );
+  size_t rawShiftBits = asps.getGeometry2dBitdepthMinus1() + 1;
+  if ( afps.getRaw3dOffsetBitCountExplicitModeFlag() ) {
+    if ( params.raw3dOffsetAxisBitCountMinus1_ > asps.getGeometry3dBitdepthMinus1() ) {
+      throw std::invalid_argument( "Raw 3D offset precision exceeds the configured geometry bit depth" );
+    }
+    rawShiftBits = asps.getGeometry3dBitdepthMinus1() - params.raw3dOffsetAxisBitCountMinus1_;
+  } else if ( params.geometryBitDepth3D_ <= params.geometryBitDepth2D_ ) {
+    throw std::invalid_argument( "Geometry 3D bit depth must exceed the 2D bit depth for raw patches" );
+  }
+  if ( rawShiftBits >= std::numeric_limits<size_t>::digits ) {
+    throw std::invalid_argument( "Raw 3D offset precision exceeds the implementation range" );
+  }
+  const size_t rawShift     = size_t{ 1 } << rawShiftBits;
+  const size_t rawShiftMask = rawShift - 1;
 
-  // create SEI message
-  if ( !params.gsColmapFolderPath_.empty() ) { createGsCameraModelInfoSei( af, params.gsColmapFolderPath_ ); }
+  for ( size_t tileIndex = 0; tileIndex < atlasTiles_.size(); ++tileIndex ) {
+    const auto &tile = atlasTiles_[tileIndex];
+    auto       &af   = hls.addAtlasTileLayer( frameIndex_, tileIndex );
+    auto       &ath  = af.getHeader();
+    ath.setAtlasFrameParameterSetId( afps.getAtlasFrameParameterSetId() );
+    ath.setAtlasAdaptationParameterSetId( aapsParameterSetId_ );
+    ath.setId( static_cast<int>( tileIndex ) );
+    ath.setType( PCCTileType::I_TILE );
+    ath.setAtlasOutputFlag( true );
+    ath.setAtlasFrmOrderCntLsb( frameIndex_ );
+    ath.setPosMinDQuantizer( 0 );
+    ath.setPosDeltaMaxDQuantizer( 0 );
+    ath.setPatchSizeXinfoQuantizer( 0 );
+    ath.setPatchSizeYinfoQuantizer( 0 );
+    if ( afps.getRaw3dOffsetBitCountExplicitModeFlag() ) {
+      ath.setRaw3dOffsetAxisBitCountMinus1( params.raw3dOffsetAxisBitCountMinus1_ );
+    } else {
+      ath.setRaw3dOffsetAxisBitCountMinus1( params.geometryBitDepth3D_ - params.geometryBitDepth2D_ - 1 );
+    }
+    ath.setNumRefIdxActiveOverrideFlag( false );
+    ath.setRefAtlasFrameListSpsFlag( true );
+    ath.setRefAtlasFrameListIdx( 0 );
+
+    auto &atdu = af.getDataUnit();
+    atdu.setTileOrder( static_cast<int>( tileIndex ) );
+    for ( auto &patchInfo : patches ) {
+      if ( patchInfo.patch.tileIndex_ != tileIndex ) { continue; }
+      if ( ( patchInfo.patch.u1_ | patchInfo.patch.v1_ | patchInfo.patch.d1_ ) & rawShiftMask ) {
+        throw std::invalid_argument( "Raw patch 3D offset is not aligned to the signalled raw offset precision" );
+      }
+      const size_t patchIndex = atdu.getPatchInformationData().size();
+      auto        &pid        = atdu.addPatchInformationData( 1 );
+      pid.setTileOrder( static_cast<int>( tileIndex ) );
+      pid.setPatchIndex( patchIndex );
+      auto &rpdu = pid.getRawPatchDataUnit();
+      rpdu.setPatchIndex( patchIndex );
+      rpdu.setFrameIndex( frameIndex_ );
+      rpdu.setTileOrder( static_cast<int>( tileIndex ) );
+      rpdu.setPatchInAuxiliaryVideoFlag( false );
+      rpdu.set2dPosX( patchInfo.patch.u0_ - tile.x );
+      rpdu.set2dPosY( patchInfo.patch.v0_ - tile.y );
+      rpdu.set2dSizeXMinus1( patchInfo.patch.sizeU_ - 1 );
+      rpdu.set2dSizeYMinus1( patchInfo.patch.sizeV_ - 1 );
+      rpdu.set3dOffsetU( patchInfo.patch.u1_ / rawShift );
+      rpdu.set3dOffsetV( patchInfo.patch.v1_ / rawShift );
+      rpdu.set3dOffsetD( patchInfo.patch.d1_ / rawShift );
+      rpdu.setRawPointsMinus1( patchInfo.patch.getNumberOfRawPoints() - 1 );
+      rpdu.setShBitdepthDelta( patchInfo.patch.shBitdepthDelta_ );
+    }
+    atdu.addPatchInformationData( 14 );
+    if ( tileIndex == 0 && !params.gsColmapFolderPath_.empty() ) {
+      createGsCameraModelInfoSei( af, params.gsColmapFolderPath_ );
+    }
+  }
 }
 
 void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
@@ -825,8 +938,9 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
                    "not have to be of equal size.\n";
       std::exit( -1 );
     }
-    auto       packedRegionsPerMap = std::vector<size_t>{};
-    const auto countRegion = [&packedRegionsPerMap]( int packedMapIndex, uint8_t dimensionPartitionsCount ) {
+    const size_t tileCount = params.automaticPackedMaps_ && !atlasTiles_.empty() ? atlasTiles_.size() : size_t{ 1 };
+    auto         packedRegionsPerMap = std::vector<size_t>{};
+    const auto   countRegion         = [&packedRegionsPerMap]( int packedMapIndex, size_t dimensionPartitionsCount ) {
       if ( packedMapIndex < 0 || packedMapIndex >= std::numeric_limits<uint8_t>::max() ) {
         throw std::invalid_argument( "Packed map index must be in the range 0..254" );
       }
@@ -836,15 +950,15 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
 
     if ( params.packGeometry_ ) {
       for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel )
-        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, 1 );
+        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, tileCount );
     }
     if ( params.packAttributes_ ) {
       for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
         for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
-          const auto mapIdx = params.automaticPackedMaps_
-                                  ? 0
-                                  : params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx );
-          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, 1 );
+          const auto mapIdx = params.automaticPackedMaps_ ? 0
+                                                          : params.getPackedMapIndexByAttributeTypeId(
+                                                                ai.getAttributeTypeId( attrIdx ), partIdx );
+          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, tileCount );
         }
       }
     }
@@ -867,44 +981,55 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     auto nextConstituentFrameIndex = std::vector<uint8_t>( packedRegionsPerMap.size(), 0 );
 
     for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) {
-      if ( params.packGeometry_ ) {
-        pin.setGeometryPresentFlag( true );
-        auto &region = pin.addRegion();
-        region.setTypeIdMinus2( V3C_GVD - 2 );
-        region.setPackedMapIndex( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_ );
-        if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
+      for ( size_t tileId = 0; tileId < tileCount; ++tileId ) {
+        const auto initializeTileRegion = [this, tileId, &params]( PackedRegion &region ) {
+          if ( !params.automaticPackedMaps_ || atlasTiles_.empty() ) { return; }
+          const auto &tile = atlasTiles_.at( tileId );
+          region.setTileId( static_cast<uint8_t>( tileId ) );
+          region.setWidthMinus1( static_cast<uint16_t>( tile.width - 1 ) );
+          region.setHeightMinus1( static_cast<uint16_t>( tile.height - 1 ) );
+          region.setUnpackTopLeftX( static_cast<uint16_t>( tile.x ) );
+          region.setUnpackTopLeftY( static_cast<uint16_t>( tile.y ) );
+        };
+        if ( params.packGeometry_ ) {
+          pin.setGeometryPresentFlag( true );
+          auto &region = pin.addRegion();
+          region.setTypeIdMinus2( V3C_GVD - 2 );
+          region.setPackedMapIndex( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_ );
+          initializeTileRegion( region );
+          if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
+          if ( params.temporalPacking_ )
+            region.setConstituentFrameIndex( nextConstituentFrameIndex[region.getPackedMapIndex()]++ );
 
-        if ( params.temporalPacking_ )
-          region.setConstituentFrameIndex( nextConstituentFrameIndex[region.getPackedMapIndex()]++ );
+          std::cout << "region: typeIdMinus2=V3C_GVD - 2, packedMapIndex=" << int( region.getPackedMapIndex() )
+                    << ", tileId=" << int( region.getTileId() )
+                    << ", constituentFrameIndex=" << int( region.getConstituentFrameIndex() )
+                    << ", lodLevel=" << lodLevel << std::endl;
+        }
 
-        std::cout << "region: typeIdMinus2=V3C_GVD - 2, packedMapIndex=" << int( region.getPackedMapIndex() )
-                  << ", constituentFrameIndex=" << int( region.getConstituentFrameIndex() ) << ", lodLevel=" << lodLevel
-                  << std::endl;
-      }
+        if ( params.packAttributes_ ) {
+          pin.setAttributePresentFlag( true );
+          for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
+            for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
+              auto &region = pin.addRegion();
+              region.setTypeIdMinus2( V3C_AVD - 2 );
+              region.setPackedMapIndex( params.automaticPackedMaps_ ? 0
+                                                                    : params.getPackedMapIndexByAttributeTypeId(
+                                                                          ai.getAttributeTypeId( attrIdx ), partIdx ) );
+              region.setAttrIndex( attrIdx );
+              region.setAttrPartitionIndex( partIdx );
+              initializeTileRegion( region );
+              if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
+              if ( params.temporalPacking_ )
+                region.setConstituentFrameIndex( nextConstituentFrameIndex[region.getPackedMapIndex()]++ );
 
-      if ( params.packAttributes_ ) {
-        pin.setAttributePresentFlag( true );
-
-        for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
-          for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
-            auto &region = pin.addRegion();
-            region.setTypeIdMinus2( V3C_AVD - 2 );
-            region.setPackedMapIndex( params.automaticPackedMaps_
-                                          ? 0
-                                          : params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ),
-                                                                                       partIdx ) );
-            region.setAttrIndex( attrIdx );
-            region.setAttrPartitionIndex( partIdx );
-            if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
-
-            if ( params.temporalPacking_ )
-              region.setConstituentFrameIndex( nextConstituentFrameIndex[region.getPackedMapIndex()]++ );
-
-            std::cout << "region: typeIdMinus2=V3C_AVD - 2, packedMapIndex=" << int( region.getPackedMapIndex() )
-                      << ", constituentFrameIndex=" << int( region.getConstituentFrameIndex() )
-                      << ", attrIndex= " << int( region.getAttrIndex() )
-                      << ", attrPartitionIndex=" << int( region.getAttrPartitionIndex() ) << ", lodLevel=" << lodLevel
-                      << std::endl;
+              std::cout << "region: typeIdMinus2=V3C_AVD - 2, packedMapIndex=" << int( region.getPackedMapIndex() )
+                        << ", tileId=" << int( region.getTileId() )
+                        << ", constituentFrameIndex=" << int( region.getConstituentFrameIndex() )
+                        << ", attrIndex=" << int( region.getAttrIndex() )
+                        << ", attrPartitionIndex=" << int( region.getAttrPartitionIndex() ) << ", lodLevel=" << lodLevel
+                        << std::endl;
+            }
           }
         }
       }
@@ -998,16 +1123,14 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
       throw std::invalid_argument( "Automatic packed maps require positive dimensions and spatial packing" );
     }
-    constexpr size_t alignment = 64;
-    const size_t maxWidth  = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
-    const size_t maxHeight = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
-    const size_t regionCount = pin.getRegionsCountMinus1() + 1;
-    if ( regionCount > 256 || width == 0 || height == 0 || width > 65535 || height > 65535 ||
-         width % 2 != 0 || height % 2 != 0 ) {
+    constexpr size_t alignment          = 64;
+    const size_t     maxWidth           = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
+    const size_t     maxHeight          = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
+    const size_t     regionCount        = pin.getRegionsCountMinus1() + 1;
+    const bool       useImplicitPacking = params.implicitPacking_ && atlasTiles_.size() <= 1;
+    if ( regionCount > 256 || width == 0 || height == 0 || width > 65535 || height > 65535 || width % 2 != 0 ||
+         height % 2 != 0 ) {
       throw std::invalid_argument( "Automatic packed maps exceed the supported region or atlas dimensions" );
-    }
-    if ( width > maxWidth || height > maxHeight ) {
-      throw std::invalid_argument( "An atlas component exceeds the automatic packed map dimensions" );
     }
     std::vector<size_t> order( regionCount );
     for ( size_t i = 0; i < regionCount; ++i ) { order[i] = i; }
@@ -1015,28 +1138,30 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
       const auto &lhs = pin.getRegion( a );
       const auto &rhs = pin.getRegion( b );
       return std::make_tuple( lhs.getTypeIdMinus2(), lhs.getAttrIndex(), lhs.getAttrPartitionIndex(),
-                              lhs.getRegionLodMask() ) <
-             std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(), rhs.getAttrPartitionIndex(),
-                              rhs.getRegionLodMask() );
+                              lhs.getRegionLodMask() ) < std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(),
+                                                                          rhs.getAttrPartitionIndex(),
+                                                                          rhs.getRegionLodMask() );
     } );
 
     struct MapLayout {
       size_t x{}, y{}, rowHeight{}, count{};
     };
     std::vector<MapLayout> maps( 1 );
-    const size_t columns = std::min<size_t>( maxWidth / width, 256 );
-    const size_t layoutWidth = params.implicitPacking_ ? std::min( maxWidth, columns * width ) : maxWidth;
+    const size_t           columns     = useImplicitPacking ? std::min<size_t>( maxWidth / width, 256 ) : 0;
+    const size_t           layoutWidth = useImplicitPacking ? std::min( maxWidth, columns * width ) : maxWidth;
     for ( const auto index : order ) {
-      auto &region = pin.getRegion( index );
-      const size_t regionWidth  = pin.getLodEnabledFlag() ? size_t{ region.getWidthMinus1() } + 1 : width;
-      const size_t regionHeight = pin.getLodEnabledFlag() ? size_t{ region.getHeightMinus1() } + 1 : height;
+      auto        &region = pin.getRegion( index );
+      const size_t regionWidth =
+          pin.getLodEnabledFlag() || atlasTiles_.size() > 1 ? size_t{ region.getWidthMinus1() } + 1 : width;
+      const size_t regionHeight =
+          pin.getLodEnabledFlag() || atlasTiles_.size() > 1 ? size_t{ region.getHeightMinus1() } + 1 : height;
       if ( regionWidth > maxWidth || regionHeight > maxHeight || regionWidth % 2 != 0 || regionHeight % 2 != 0 ||
            region.getUnpackTopLeftX() % 2 != 0 || region.getUnpackTopLeftY() % 2 != 0 ) {
         throw std::invalid_argument( "A packed region exceeds the dimensions or chroma alignment requirements" );
       }
       if ( !pin.getLodEnabledFlag() ) {
-        region.setWidthMinus1( static_cast<uint16_t>( width - 1 ) );
-        region.setHeightMinus1( static_cast<uint16_t>( height - 1 ) );
+        region.setWidthMinus1( static_cast<uint16_t>( regionWidth - 1 ) );
+        region.setHeightMinus1( static_cast<uint16_t>( regionHeight - 1 ) );
       }
       auto *map = &maps.back();
       if ( map->x + regionWidth > layoutWidth ) {
@@ -1062,12 +1187,12 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     }
     pin.setPackedMapCountMinus1( static_cast<uint8_t>( maps.size() - 1 ) );
     pve.setMultiplePackedMapsEnabledFlag( maps.size() > 1 );
-    pve.setImplicitPackingMode( params.implicitPacking_ ? ImplicitPackingMode::implicit_mode
-                                                       : ImplicitPackingMode::explicit_mode );
-    if ( params.implicitPacking_ ) {
+    pve.setImplicitPackingMode( useImplicitPacking ? ImplicitPackingMode::implicit_mode
+                                                   : ImplicitPackingMode::explicit_mode );
+    if ( useImplicitPacking ) {
       for ( size_t k = 0; k < maps.size(); ++k ) {
         const size_t mapColumns = std::min( columns, maps[k].count );
-        const size_t mapRows = ( maps[k].count + mapColumns - 1 ) / mapColumns;
+        const size_t mapRows    = ( maps[k].count + mapColumns - 1 ) / mapColumns;
         if ( mapColumns > 256 || mapRows > 256 ) {
           throw std::invalid_argument( "Automatic packed map grid exceeds implementation limits" );
         }
@@ -1080,8 +1205,8 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
       const auto &region = pin.getRegion( i );
       std::cout << "automatic region " << i << ": map=" << int( region.getPackedMapIndex() )
                 << " position=" << region.getTopLeftX() << "," << region.getTopLeftY()
-                << " size=" << size_t{ region.getWidthMinus1() } + 1 << "x"
-                << size_t{ region.getHeightMinus1() } + 1 << "\n";
+                << " size=" << size_t{ region.getWidthMinus1() } + 1 << "x" << size_t{ region.getHeightMinus1() } + 1
+                << "\n";
     }
     return;
   }

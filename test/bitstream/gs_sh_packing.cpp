@@ -1,4 +1,5 @@
 #include "PCCGSHlsBuilder.h"
+#include "PCCGSMapGenerator.h"
 #include "PCCBitstream.h"
 
 #include <iostream>
@@ -39,13 +40,13 @@ static void initializeVps( PCCHighLevelSyntax &hls, size_t shCount ) {
 
 static bool testPacking( size_t shCount, bool implicit, bool temporal, int split ) {
   PCCGSEncoderParameters params;
-  params.packAttributes_ = true;
+  params.packAttributes_  = true;
   params.implicitPacking_ = implicit;
   params.temporalPacking_ = temporal;
   if ( split == 1 ) {
     params.attributeSHPartitionPackedMapIndex_ = { 0 };
   } else if ( split == 2 ) {
-    params.attributeColorPackedMapIndex_ = 2;
+    params.attributeColorPackedMapIndex_       = 2;
     params.attributeSHPartitionPackedMapIndex_ = { 0, 1, 1, 1, 1, 1, 1, 1, 1 };
   }
   params.packedMapColumnsCount_ = { 4, 4, 4 };
@@ -54,13 +55,13 @@ static bool testPacking( size_t shCount, bool implicit, bool temporal, int split
   PCCGSHlsBuilder builder;
   builder.updateVps( hls, 64, 64, params );
 
-  auto &vps = hls.getVps();
-  auto &pve = vps.getVpsPackedVideoExtension();
-  auto &pin = pve.getPackingInformation( 0 );
+  auto        &vps      = hls.getVps();
+  auto        &pve      = vps.getVpsPackedVideoExtension();
+  auto        &pin      = pve.getPackingInformation( 0 );
   const size_t mapCount = split == 0 ? 2 : shCount == 1 ? 1 : split == 2 && shCount > 9 ? 3 : 2;
-  if ( !check( pin.getPackedMapCountMinus1() + 1 == mapCount &&
-                   pin.getRegionsCountMinus1() + 1 == shCount + 3,
-               "Incorrect packed map or region count" ) ) return false;
+  if ( !check( pin.getPackedMapCountMinus1() + 1 == mapCount && pin.getRegionsCountMinus1() + 1 == shCount + 3,
+               "Incorrect packed map or region count" ) )
+    return false;
 
   PCCBitstream bits;
   PCCBitstreamWriter::vpsPackedVideoExtension( pve, 2, vps, bits );
@@ -73,53 +74,55 @@ static bool testPacking( size_t shCount, bool implicit, bool temporal, int split
   PCCBitstreamReader::vpsPackedVideoExtension( decodedPve, 2, decodedVps, bits );
   auto &decodedPin = decodedPve.getPackingInformation( 0 );
   if ( !check( bits.read( 5 ) == 22 && decodedPin.getPackedMapCountMinus1() + 1 == mapCount,
-               "Packed extension round trip failed" ) ) return false;
+               "Packed extension round trip failed" ) )
+    return false;
 
   std::vector<size_t> frameCounts( mapCount );
-  size_t shRegions = 0;
+  size_t              shRegions = 0;
   for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
-    const auto &region = pin.getRegion( i );
-    const auto &decoded = decodedPin.getRegion( i );
-    const auto type = vps.getAttributeInformation( 0 ).getAttributeTypeId( region.getAttrIndex() );
-    const size_t part = region.getAttrPartitionIndex();
-    const size_t expectedMap = type != ATTR_SPHERICAL_HARMONICS ? 0 :
-        split == 0 ? 1 : part == 0 ? 0 : split == 2 && part > 8 ? 2 : 1;
+    const auto  &region      = pin.getRegion( i );
+    const auto  &decoded     = decodedPin.getRegion( i );
+    const auto   type        = vps.getAttributeInformation( 0 ).getAttributeTypeId( region.getAttrIndex() );
+    const size_t part        = region.getAttrPartitionIndex();
+    const size_t expectedMap = type != ATTR_SPHERICAL_HARMONICS ? 0
+                               : split == 0                     ? 1
+                               : part == 0                      ? 0
+                               : split == 2 && part > 8         ? 2
+                                                                : 1;
     if ( type == ATTR_SPHERICAL_HARMONICS ) { ++shRegions; }
-    if ( !check( region.getPackedMapIndex() == expectedMap &&
-                     decoded.getPackedMapIndex() == expectedMap &&
-                     decoded.getAttrIndex() == region.getAttrIndex() &&
-                     decoded.getAttrPartitionIndex() == part,
-                 "SH partition was mapped or decoded incorrectly" ) ) return false;
+    if ( !check( region.getPackedMapIndex() == expectedMap && decoded.getPackedMapIndex() == expectedMap &&
+                     decoded.getAttrIndex() == region.getAttrIndex() && decoded.getAttrPartitionIndex() == part,
+                 "SH partition was mapped or decoded incorrectly" ) )
+      return false;
     if ( temporal && !check( region.getConstituentFrameIndex() == frameCounts[expectedMap]++ &&
                                  decoded.getConstituentFrameIndex() == region.getConstituentFrameIndex(),
-                             "Incorrect temporal frame index" ) ) return false;
+                             "Incorrect temporal frame index" ) )
+      return false;
   }
   return check( shRegions == shCount, "SH partition was lost" );
 }
 
 static bool testInvalidMap( int map ) {
   PCCGSEncoderParameters params;
-  params.packAttributes_ = true;
+  params.packAttributes_                     = true;
   params.attributeSHPartitionPackedMapIndex_ = { map };
   PCCHighLevelSyntax hls;
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
   try {
     builder.updateVps( hls, 64, 64, params );
-  } catch ( const std::invalid_argument & ) {
-    return true;
-  }
+  } catch ( const std::invalid_argument & ) { return true; }
   return check( false, "Invalid or sparse packed map index was accepted" );
 }
 
 static bool testAutomaticPacking( bool implicit, int maxWidth, size_t expectedMaps, size_t perMap ) {
   PCCGSEncoderParameters params;
-  params.automaticPackedMaps_ = true;
-  params.implicitPacking_ = implicit;
-  params.maxPackedMapWidth_ = maxWidth;
-  params.maxPackedMapHeight_ = 128;
+  params.automaticPackedMaps_                = true;
+  params.implicitPacking_                    = implicit;
+  params.maxPackedMapWidth_                  = maxWidth;
+  params.maxPackedMapHeight_                 = 128;
   params.attributeSHPartitionPackedMapIndex_ = { -1 };
-  params.packedMapColumnsCount_ = { 0 };
+  params.packedMapColumnsCount_              = { 0 };
   PCCHighLevelSyntax hls;
   initializeVps( hls, 4 );
   PCCGSHlsBuilder builder;
@@ -138,15 +141,15 @@ static bool testAutomaticPacking( bool implicit, int maxWidth, size_t expectedMa
   PCCBitstreamReader::vpsPackedVideoExtension( decodedPve, 2, decodedVps, bits );
   auto &decodedPin = decodedPve.getPackingInformation( 0 );
   for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
-    const auto &region = pin.getRegion( i );
+    const auto &region  = pin.getRegion( i );
     const auto &decoded = decodedPin.getRegion( i );
     if ( !check( region.getPackedMapIndex() == i / perMap &&
                      decoded.getPackedMapIndex() == region.getPackedMapIndex() &&
                      decoded.getAttrIndex() == region.getAttrIndex() &&
                      decoded.getAttrPartitionIndex() == region.getAttrPartitionIndex() &&
-                     region.getTopLeftX() + 64 <= static_cast<size_t>( maxWidth ) &&
-                     region.getTopLeftY() + 64 <= 128,
-                 "Automatic packed region assignment or signaling is incorrect" ) ) return false;
+                     region.getTopLeftX() + 64 <= static_cast<size_t>( maxWidth ) && region.getTopLeftY() + 64 <= 128,
+                 "Automatic packed region assignment or signaling is incorrect" ) )
+      return false;
   }
   return true;
 }
@@ -154,45 +157,142 @@ static bool testAutomaticPacking( bool implicit, int maxWidth, size_t expectedMa
 static bool testAutomaticOversizedRegion() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
-  params.maxPackedMapWidth_ = 63;
+  params.maxPackedMapWidth_   = 63;
   PCCHighLevelSyntax hls;
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
   try {
     builder.updateVps( hls, 64, 64, params );
-  } catch ( const std::invalid_argument & ) {
-    return true;
-  }
+  } catch ( const std::invalid_argument & ) { return true; }
   return check( false, "Oversized automatic region was accepted" );
 }
 
 static bool testAutomaticGeometryOrder() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
-  params.packGeometry_ = true;
-  params.maxPackedMapWidth_ = 64;
-  params.maxPackedMapHeight_ = 128;
+  params.packGeometry_        = true;
+  params.maxPackedMapWidth_   = 64;
+  params.maxPackedMapHeight_  = 128;
   PCCHighLevelSyntax hls;
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
   builder.updateVps( hls, 64, 64, params );
   auto &pin = hls.getVps().getVpsPackedVideoExtension().getPackingInformation( 0 );
-  return check( pin.getRegion( 0 ).getRegionTypeId() == V3C_GVD &&
-                    pin.getRegion( 0 ).getPackedMapIndex() == 0 &&
-                    pin.getRegion( 1 ).getPackedMapIndex() == 0 &&
-                    pin.getRegion( 2 ).getPackedMapIndex() == 1 &&
+  return check( pin.getRegion( 0 ).getRegionTypeId() == V3C_GVD && pin.getRegion( 0 ).getPackedMapIndex() == 0 &&
+                    pin.getRegion( 1 ).getPackedMapIndex() == 0 && pin.getRegion( 2 ).getPackedMapIndex() == 1 &&
                     pin.getPackedMapCountMinus1() == 2,
                 "Automatic geometry ordering is incorrect" );
+}
+
+static bool testAutomaticAtlasTiling( bool crossTilePatch ) {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_ = true;
+  params.implicitPacking_     = true;
+  params.packGeometry_        = true;
+  params.packAttributes_      = false;
+  params.maxPackedMapWidth_   = 64;
+  params.maxPackedMapHeight_  = 64;
+  params.geometryBitDepth3D_  = 10;
+  params.geometryBitDepth2D_  = 8;
+
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, 1 );
+  hls.allocateAtlasHLS( 1 );
+  hls.setAtlasIndex( 0 );
+  auto &asps = hls.addAtlasSequenceParameterSet( 0 );
+  asps.setGeometry2dBitdepthMinus1( 7 );
+  asps.setGeometry3dBitdepthMinus1( 9 );
+  auto &afps = hls.addAtlasFrameParameterSet( 0 );
+  afps.setAtlasSequenceParameterSetId( 0 );
+  asps.setAuxiliaryVideoEnabledFlag( false );
+
+  std::vector<GSEncoderPatchInformation> patches( 2 );
+  for ( size_t i = 0; i < patches.size(); ++i ) {
+    auto &patch  = patches[i].patch;
+    patch.u0_    = crossTilePatch && i == 0 ? 32 : i * 64;
+    patch.v0_    = 0;
+    patch.sizeU_ = 64;
+    patch.sizeV_ = 64;
+    patch.setNumberOfRawPoints( 1 );
+    patches[i].pointsIndicesInPatch.push_back( i );
+    for ( auto &component : patches[i].pointsPositionsIn2D ) { component.push_back( { i * 64, 0 } ); }
+  }
+
+  PCCPointSet3 source;
+  source.addPoint( PCCPoint3D( 10, 20, 30 ) );
+  source.addPoint( PCCPoint3D( 40, 50, 60 ) );
+
+  PCCGSHlsBuilder builder;
+  try {
+    builder.addAtlasFrame( hls, patches, 128, 64, params );
+  } catch ( const std::invalid_argument &error ) {
+    return crossTilePatch &&
+           check( std::string( error.what() ).find( "cannot preserve a generated patch" ) != std::string::npos,
+                  "Cross-tile patch failed for an unexpected reason" );
+  }
+  if ( crossTilePatch ) { return check( false, "A patch crossing a tile boundary was accepted" ); }
+
+  builder.updateVps( hls, 128, 64, params );
+  builder.updateAsps( hls, 128, 64, params );
+  PCCGSMapGenerator mapGenerator;
+  const auto        generated = mapGenerator.generate( source, params, patches, hls, 128, 64 );
+  if ( !check( generated.packed.size() == 2, "Expected one packed map per atlas tile" ) ) { return false; }
+  const auto tile0Value = generated.packed[0].getFrame( 0 ).getValue( 0, 0, 0 );
+  const auto tile1Value = generated.packed[1].getFrame( 0 ).getValue( 0, 0, 0 );
+  if ( !check( tile0Value == 30 && tile1Value == 60,
+               "Packed map generation did not crop source samples by atlas tile" ) )
+    return false;
+  auto &afti = afps.getAtlasFrameTileInformationRbsp();
+  if ( !check( !afti.getSingleTileInAtlasFrameFlag() && afti.getNumPartitionColumnsMinus1() == 1 &&
+                   afti.getNumPartitionRowsMinus1() == 0 && afti.getSinglePartitionPerTileFlag() == 1 &&
+                   hls.getAtlasTileLayerList().size() == 2,
+               "Automatic atlas tile syntax was not generated" ) )
+    return false;
+  PCCBitstream aftiBits;
+  PCCBitstreamWriter::atlasFrameTileInformationRbsp( afti, asps, aftiBits );
+  aftiBits.beginning();
+  AtlasFrameTileInformationRbsp decodedAfti;
+  PCCBitstreamReader::atlasFrameTileInformationRbsp( decodedAfti, asps, aftiBits );
+  if ( !check( decodedAfti.getNumTilesInAtlasFrameMinus1() == 1 && decodedAfti.getNumPartitionColumnsMinus1() == 1 &&
+                   decodedAfti.getNumPartitionRowsMinus1() == 0,
+               "Atlas tile information did not survive its bitstream round trip" ) )
+    return false;
+
+  for ( size_t tileId = 0; tileId < 2; ++tileId ) {
+    auto &tile = hls.getAtlasTileLayerList()[tileId];
+    if ( !check( tile.getHeader().getId() == tileId && tile.getDataUnit().getPatchCount() == 2,
+                 "Patch data was not grouped into its atlas tile" ) )
+      return false;
+  }
+
+  auto        &pin = hls.getVps().getVpsPackedVideoExtension().getPackingInformation( 0 );
+  PCCBitstream pinBits;
+  PCCBitstreamWriter::vpsPackedVideoExtension( hls.getVps().getVpsPackedVideoExtension(), 2, hls.getVps(), pinBits );
+  pinBits.beginning();
+  V3CParameterSet decodedVps;
+  decodedVps.setAtlasCountMinus1( 0 );
+  decodedVps.allocateAtlas();
+  auto &decodedPve = decodedVps.getVpsPackedVideoExtension();
+  PCCBitstreamReader::vpsPackedVideoExtension( decodedPve, 2, decodedVps, pinBits );
+  auto &decodedPin = decodedPve.getPackingInformation( 0 );
+  if ( !check(
+           pin.getRegionsCountMinus1() + 1 == 2 && pin.getRegion( 0 ).getTileId() == 0 &&
+               pin.getRegion( 1 ).getTileId() == 1 && pin.getRegion( 1 ).getUnpackTopLeftX() == 64 &&
+               decodedPin.getRegion( 1 ).getTileId() == 1 &&
+               hls.getVps().getVpsPackedVideoExtension().getImplicitPackingMode() == ImplicitPackingMode::explicit_mode,
+           "Packed regions did not follow the explicit tile layout" ) )
+    return false;
+  return true;
 }
 
 static bool testAutomaticLodOrder() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
-  params.implicitPacking_ = false;
-  params.lodEnabled_ = true;
-  params.lodSplitRatios_ = { 1, 1 };
-  params.maxPackedMapWidth_ = 128;
-  params.maxPackedMapHeight_ = 128;
+  params.implicitPacking_     = false;
+  params.lodEnabled_          = true;
+  params.lodSplitRatios_      = { 1, 1 };
+  params.maxPackedMapWidth_   = 128;
+  params.maxPackedMapHeight_  = 128;
   PCCHighLevelSyntax hls;
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
@@ -208,10 +308,10 @@ static bool testAutomaticLodOrder() {
   for ( size_t i = 0; i < 4; ++i ) {
     const auto &first  = pin.getRegion( i );
     const auto &second = pin.getRegion( i + 4 );
-    if ( !check( first.getPackedMapIndex() == 0 && second.getPackedMapIndex() == 0 &&
-                     first.getTopLeftX() == 0 && second.getTopLeftX() == 64 &&
-                     first.getTopLeftY() == i * 32 && second.getTopLeftY() == i * 32,
-                 "Automatic LoD ordering or layout is incorrect" ) ) return false;
+    if ( !check( first.getPackedMapIndex() == 0 && second.getPackedMapIndex() == 0 && first.getTopLeftX() == 0 &&
+                     second.getTopLeftX() == 64 && first.getTopLeftY() == i * 32 && second.getTopLeftY() == i * 32,
+                 "Automatic LoD ordering or layout is incorrect" ) )
+      return false;
   }
   return true;
 }
@@ -230,9 +330,10 @@ int main() {
     if ( !testInvalidMap( map ) ) return 1;
   }
   for ( bool implicit : { false, true } ) {
-    if ( !testAutomaticPacking( implicit, 128, 2, 4 ) ||
-         !testAutomaticPacking( implicit, 127, 4, 2 ) ) return 1;
+    if ( !testAutomaticPacking( implicit, 128, 2, 4 ) || !testAutomaticPacking( implicit, 127, 4, 2 ) ) return 1;
   }
-  if ( !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ) return 1;
+  if ( !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
+       !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) )
+    return 1;
   return 0;
 }

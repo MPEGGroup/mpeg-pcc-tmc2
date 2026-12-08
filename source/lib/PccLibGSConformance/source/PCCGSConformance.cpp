@@ -212,6 +212,10 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   auto      &asps      = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
   auto      &afti      = afps.getAtlasFrameTileInformationRbsp();
   auto      &atdu      = atgl.getDataUnit();
+  if ( !afti.getSingleTileInAtlasFrameFlag() && afti.getNumTilesInAtlasFrameMinus1() > 0 ) {
+    std::cerr << "GS conformance trace hashes are not generated for multi-tile atlas frames." << std::endl;
+    return;
+  }
   const auto frameIndex = ath.getFrameIndex();
   const auto frameWidth = asps.getFrameWidth();
   const auto frameHeight = asps.getFrameHeight();
@@ -351,13 +355,14 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   logger.traceTiles( "\n" );
 }
 
-uint16_t reconstructedMapValue( PCCGSVideoFrames     &videoFrames,
-                                PCCHighLevelSyntax   &hls,
-                                uint8_t               regionType,
-                                size_t                attributeIndex,
-                                size_t                partitionIndex,
-                                uint8_t               lodMask,
-                                const Pixel2D        &position ) {
+uint16_t reconstructedMapValue( PCCGSVideoFrames   &videoFrames,
+                                PCCHighLevelSyntax &hls,
+                                uint8_t             regionType,
+                                size_t              attributeIndex,
+                                size_t              partitionIndex,
+                                uint8_t             lodMask,
+                                size_t              tileId,
+                                const Pixel2D      &position ) {
   auto &vps = hls.getVpsList().front();
   auto &pve = vps.getVpsPackedVideoExtension();
   if ( pve.isPresent() && pve.getPackedVideoPresentFlag( 0 ) ) {
@@ -365,69 +370,69 @@ uint16_t reconstructedMapValue( PCCGSVideoFrames     &videoFrames,
     for ( size_t regionIndex = 0; regionIndex <= pin.getRegionsCountMinus1(); ++regionIndex ) {
       auto &region = pin.getRegion( regionIndex );
       if ( region.getRegionTypeId() != regionType || region.getRegionLodMask() != lodMask ) { continue; }
+      if ( region.getTileId() != tileId ) { continue; }
       if ( regionType == V3C_AVD &&
            ( region.getAttrIndex() != attributeIndex || region.getAttrPartitionIndex() != partitionIndex ) ) {
         continue;
       }
       size_t x = position.x + region.getTopLeftX();
       size_t y = position.y + region.getTopLeftY();
-      if ( lodMask != 0 ) {
-        x -= region.getUnpackTopLeftX();
-        y -= region.getUnpackTopLeftY();
-      }
+      x -= region.getUnpackTopLeftX();
+      y -= region.getUnpackTopLeftY();
       return videoFrames.packedReconstructed[region.getPackedMapIndex()]
           .getFrame( region.getConstituentFrameIndex() )
           .getValue( 0, x, y );
     }
   }
 
-  if ( regionType == V3C_GVD ) { return videoFrames.geometryReconstructed.getFrame( 0 ).getValue( 0, position.x, position.y ); }
-  return videoFrames.attributesReconstructed[attributeIndex][partitionIndex].getFrame( 0 ).getValue(
-        0, position.x, position.y );
+  if ( regionType == V3C_GVD ) {
+    return videoFrames.geometryReconstructed.getFrame( 0 ).getValue( 0, position.x, position.y );
+  }
+  return videoFrames.attributesReconstructed[attributeIndex][partitionIndex].getFrame( 0 ).getValue( 0, position.x,
+                                                                                                     position.y );
 }
 
-bool generateConformancePointCloud( const PCCPointSet3                       &source,
-                                 const std::vector<GSEncoderPatchInformation> &patches,
-                                 PCCHighLevelSyntax                         &hls,
-                                 PCCGSVideoFrames                           &videoFrames,
-                                 PCCLogger                                  &logger ) {
-  auto &vps = hls.getVpsList().front();
-  auto &ath = hls.getAtlasTileLayerList().back().getHeader();
-  auto &attributeInfo = vps.getAttributeInformation( 0 );
-  auto &afps = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
-  auto &asps = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-  auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
-  auto &geometryPrediction = aaps.getAapsVpccGsExtension().getGsGeometryPrediction();
-  const bool predictionEnabled = geometryPrediction.getGeometryPredictionEnableFlag();
-  const uint64_t segmentSize = geometryPrediction.getGeometryPredictionSegmentSize();
-  const uint64_t geometryModulus = uint64_t{ 1 } << ( asps.getGeometry2dBitdepthMinus1() + 1 );
-  const size_t frameIndex = ath.getFrameIndex();
-  PCCPointSet3 reconstructed = source;
-  size_t rawPointCount = 0;
+bool generateConformancePointCloud( const PCCPointSet3                           &source,
+                                    const std::vector<GSEncoderPatchInformation> &patches,
+                                    PCCHighLevelSyntax                           &hls,
+                                    PCCGSVideoFrames                             &videoFrames,
+                                    PCCLogger                                    &logger ) {
+  auto          &vps                = hls.getVpsList().front();
+  auto          &ath                = hls.getAtlasTileLayerList().back().getHeader();
+  auto          &attributeInfo      = vps.getAttributeInformation( 0 );
+  auto          &afps               = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
+  auto          &asps               = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  auto          &aaps               = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
+  auto          &geometryPrediction = aaps.getAapsVpccGsExtension().getGsGeometryPrediction();
+  const bool     predictionEnabled  = geometryPrediction.getGeometryPredictionEnableFlag();
+  const uint64_t segmentSize        = geometryPrediction.getGeometryPredictionSegmentSize();
+  const uint64_t geometryModulus    = uint64_t{ 1 } << ( asps.getGeometry2dBitdepthMinus1() + 1 );
+  const size_t   frameIndex         = ath.getFrameIndex();
+  PCCPointSet3   reconstructed      = source;
+  size_t         rawPointCount      = 0;
 
   for ( const auto &patchInfo : patches ) {
-    const auto &patch = patchInfo.patch;
-    uint64_t previousGeometry[3] = {};
+    const auto &patch               = patchInfo.patch;
+    uint64_t    previousGeometry[3] = {};
     rawPointCount += patch.getNumberOfRawPoints();
     for ( size_t pointOffset = 0; pointOffset < patch.getNumberOfRawPoints(); ++pointOffset ) {
-      const size_t pointIndex = patchInfo.pointsIndicesInPatch[pointOffset];
+      const size_t pointIndex  = patchInfo.pointsIndicesInPatch[pointOffset];
       const auto   getGeometry = [&]( size_t component ) {
-        uint64_t value = reconstructedMapValue( videoFrames, hls, V3C_GVD, 0, 0, patch.getLodMask(),
-                                                patchInfo.pointsPositionsIn2D[component][pointOffset] );
+        uint64_t value = reconstructedMapValue( videoFrames, hls, V3C_GVD, 0, 0, patch.getLodMask(), patch.tileIndex_,
+                                                  patchInfo.pointsPositionsIn2D[component][pointOffset] );
         if ( predictionEnabled && pointOffset % segmentSize != 0 ) {
           value = ( previousGeometry[component] + value + geometryModulus - geometryModulus / 2 ) % geometryModulus;
         }
         previousGeometry[component] = value;
         return value;
       };
-      reconstructed.setPosition(
-          pointIndex,
-          PCCPoint3D( getGeometry( 0 ) + patch.u1_, getGeometry( 1 ) + patch.v1_, getGeometry( 2 ) + patch.d1_ ) );
+      reconstructed.setPosition( pointIndex, PCCPoint3D( getGeometry( 0 ) + patch.u1_, getGeometry( 1 ) + patch.v1_,
+                                                         getGeometry( 2 ) + patch.d1_ ) );
     }
   }
 
   for ( size_t attributeIndex = 0; attributeIndex < attributeInfo.getAttributeCount(); ++attributeIndex ) {
-    const auto attributeType = attributeInfo.getAttributeTypeId( attributeIndex );
+    const auto   attributeType  = attributeInfo.getAttributeTypeId( attributeIndex );
     const size_t partitionCount = attributeInfo.getAttributeDimensionPartitionsMinus1( attributeIndex ) + 1;
     for ( size_t partitionIndex = 0; partitionIndex < partitionCount; ++partitionIndex ) {
       TransferAttributeType transferType = TRAN_OPACITY;
@@ -438,7 +443,8 @@ bool generateConformancePointCloud( const PCCPointSet3                       &so
         case ATTR_ROTATION: transferType = TransferAttributeType( TRAN_ROTATION0 + partitionIndex ); break;
         default: continue;
       }
-      const size_t channelCount = attributeInfo.getAttributePartitionChannelsMinus1( attributeIndex, partitionIndex ) + 1;
+      const size_t channelCount =
+          attributeInfo.getAttributePartitionChannelsMinus1( attributeIndex, partitionIndex ) + 1;
       for ( const auto &patchInfo : patches ) {
         const uint16_t dcOffset = attributeType == ATTR_SPHERICAL_HARMONICS
                                       ? getShDcOffset( attributeInfo.getAttribute2dBitdepthMinus1( attributeIndex ) + 1,
@@ -447,9 +453,9 @@ bool generateConformancePointCloud( const PCCPointSet3                       &so
         for ( size_t pointOffset = 0; pointOffset < patchInfo.patch.getNumberOfRawPoints(); ++pointOffset ) {
           const size_t pointIndex = patchInfo.pointsIndicesInPatch[pointOffset];
           for ( size_t channel = 0; channel < channelCount; ++channel ) {
-            const int value = reconstructedMapValue(
-                videoFrames, hls, V3C_AVD, attributeIndex, partitionIndex, patchInfo.patch.getLodMask(),
-              patchInfo.pointsPositionsIn2D[channel][pointOffset] );
+            const int value = reconstructedMapValue( videoFrames, hls, V3C_AVD, attributeIndex, partitionIndex,
+                                                     patchInfo.patch.getLodMask(), patchInfo.patch.tileIndex_,
+                                                     patchInfo.pointsPositionsIn2D[channel][pointOffset] );
             reconstructed.getAttribute( transferType, pointIndex )[channel] = std::max( 0, value - dcOffset );
           }
         }
