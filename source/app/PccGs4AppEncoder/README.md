@@ -67,6 +67,10 @@ packing remains unsupported. The packed video configuration must specify a
 conforming video codec level. GS trace hashes are currently not generated for
 multi-tile atlas frames.
 
+The HM Main10 packed-video configuration specifies HEVC Level 6.2 for the
+8192x4096 packed-picture limit. Custom packed-video configurations must also
+specify both `Profile` and `Level`.
+
 `packQP` supplies QPs in packed-map order. If there are more maps than QPs, the
 last supplied QP is reused. At least one QP is required. Layout and QPs are
 printed by the encoder.
