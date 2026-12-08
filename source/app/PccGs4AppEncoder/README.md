@@ -40,6 +40,27 @@ This is not an undefined level and does not establish GS profile conformance:
 D20 permits level 8.5 only for GS Still streams. Inspect the warning's measured
 limits before using the bitstream for conformance testing.
 
+## Automatic packed-map dimensions
+
+`automaticPackedMaps=1` assigns packed geometry (when enabled), followed by
+attribute partitions in attribute and partition index order, to spatially
+packed maps. `maxPackedMapWidth` and `maxPackedMapHeight` bound the coded
+picture dimensions, including padding; their defaults are 8192 and 4096.
+The option is disabled by default, including in the CTC configuration.
+
+Automatic mode derives map indices and grid sizes instead of using the manual
+packed-map assignments and `packedMapColumnsCount`. Pictures are padded to
+64-sample boundaries and the HM library encoder checks its actual coded
+dimensions after configuration. The mode currently requires the HM library
+encoder, rejects temporal packing, and fails if a whole atlas component cannot
+fit. Explicit LoD packing uses the region bounds; LoD with implicit packing
+remains unsupported. The packed video configuration must specify a conforming
+video codec level.
+
+`packQP` supplies QPs in packed-map order. If there are more maps than QPs, the
+last supplied QP is reused. At least one QP is required. Layout and QPs are
+printed by the encoder.
+
 ## Complete Encoding Pipeline
 
 The encoding process consists of two main stages:

@@ -326,13 +326,17 @@ void PCCGSMapGenerator::generatePackedMaps( PCCHighLevelSyntax              &hls
     packedVideoFrames.resize( pin.getPackedMapCountMinus1() + 1 );
 
     for ( uint8_t packedMapIndex = 0; packedMapIndex <= pin.getPackedMapCountMinus1(); ++packedMapIndex ) {
-      size_t width  = pin.getLodEnabledFlag()
+      size_t width  = pin.getLodEnabledFlag() && !params.automaticPackedMaps_
                           ? static_cast<size_t>( packedMapIndex < params.packedMapColumnsCount_.size()
                                                      ? params.packedMapColumnsCount_[packedMapIndex]
                                                      : 1 ) *
                                 vps.getFrameWidth( ATLAS_INDEX )
                           : 0;
       size_t height = 0;
+      if ( params.automaticPackedMaps_ && pin.getLodEnabledFlag() ) {
+        width  = vps.getFrameWidth( ATLAS_INDEX );
+        height = vps.getFrameHeight( ATLAS_INDEX );
+      }
 
       for ( size_t regionIndex = 0; regionIndex <= pin.getRegionsCountMinus1(); ++regionIndex ) {
         auto &region = pin.getRegion( regionIndex );
@@ -347,6 +351,14 @@ void PCCGSMapGenerator::generatePackedMaps( PCCHighLevelSyntax              &hls
       }
       if ( width % 2 == 1 ) { ++width; }
       if ( height % 2 == 1 ) { ++height; }
+      if ( params.automaticPackedMaps_ ) {
+        width  = ( width + 63 ) / 64 * 64;
+        height = ( height + 63 ) / 64 * 64;
+        if ( width > static_cast<size_t>( params.maxPackedMapWidth_ ) ||
+             height > static_cast<size_t>( params.maxPackedMapHeight_ ) ) {
+          throw std::invalid_argument( "Generated packed map exceeds the configured dimensions" );
+        }
+      }
 
       auto &video = packedVideoFrames[packedMapIndex];
       video.resize( 1 );

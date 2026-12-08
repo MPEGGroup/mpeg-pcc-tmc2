@@ -102,6 +102,10 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     frames.packedReconstructed.resize( mapsCount );
 
     for ( size_t packedMapIndex = 0; packedMapIndex < mapsCount; packedMapIndex++ ) {
+      if ( params.automaticPackedMaps_ ) {
+        std::cout << "automatic packed map " << packedMapIndex
+                  << ": QP=" << getPackedVideoQP( packedMapIndex, params ) << std::endl;
+      }
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
                    frames.packedReconstructed[packedMapIndex], getPackedVideoQP( packedMapIndex, params ),
@@ -183,6 +187,11 @@ void PCCGSVideoEncoder::encodeVideo( PCCVideo<uint16_t, 3>        &videoFrames,
   encParams.inputBitDepth_               = bitDepth;
   encParams.internalBitDepth_            = bitDepth;
   encParams.outputBitDepth_              = bitDepth;
+  if ( params.automaticPackedMaps_ && videoType >= VIDEO_PACKED &&
+       videoType < VIDEO_PACKED + MAX_NUM_ATTR_PARTITIONS ) {
+    encParams.maxCodedWidth_  = static_cast<size_t>( params.maxPackedMapWidth_ );
+    encParams.maxCodedHeight_ = static_cast<size_t>( params.maxPackedMapHeight_ );
+  }
   encParams.use444CodecIo_               = false;
   encParams.usePccMotionEstimation_      = false;
   encParams.blockToPatchFile_            = "";
@@ -241,6 +250,8 @@ int32_t PCCGSVideoEncoder::getPackedVideoQP( size_t packedMapIndex, const PCCGSE
   }
   if ( params.packQP_.size() == 1 ) {
     return params.packQP_[0];
+  } else if ( params.automaticPackedMaps_ ) {
+    return params.packQP_[std::min( packedMapIndex, params.packQP_.size() - 1 )];
   } else {
     assert( packedMapIndex < params.packQP_.size() );
     return params.packQP_[packedMapIndex];

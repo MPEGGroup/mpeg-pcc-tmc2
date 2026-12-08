@@ -302,6 +302,18 @@ bool parseParameters( int                           argc,
       encoderParams.temporalPacking_,
       encoderParams.temporalPacking_,
       "Temporal packing (0(default): disabled, 1: enabled)")
+    ( "automaticPackedMaps",
+      encoderParams.automaticPackedMaps_,
+      encoderParams.automaticPackedMaps_,
+      "Automatically assign regions to dimension-limited packed maps" )
+    ( "maxPackedMapWidth",
+      encoderParams.maxPackedMapWidth_,
+      encoderParams.maxPackedMapWidth_,
+      "Maximum coded packed map width in luma samples" )
+    ( "maxPackedMapHeight",
+      encoderParams.maxPackedMapHeight_,
+      encoderParams.maxPackedMapHeight_,
+      "Maximum coded packed map height in luma samples" )
     ( "lodSplitRatios", //m76746
       encoderParams.lodSplitRatios_,
       encoderParams.lodSplitRatios_,
@@ -547,6 +559,17 @@ bool parseParameters( int                           argc,
 
   // LoD is enabled if lodSplitRatios has 2 or more entries
   if ( encoderParams.lodSplitRatios_.size() >= 2 ) { encoderParams.lodEnabled_ = true; }
+
+  if ( encoderParams.automaticPackedMaps_ ) {
+    if ( encoderParams.temporalPacking_ ) {
+      std::cerr << "Error: automaticPackedMaps cannot be combined with temporalPacking\n";
+      return false;
+    }
+    if ( encoderParams.maxPackedMapWidth_ <= 0 || encoderParams.maxPackedMapHeight_ <= 0 ) {
+      std::cerr << "Error: maximum packed map dimensions must be positive\n";
+      return false;
+    }
+  }
 
   if ( encoderParams.tierFlag_ < 0 || encoderParams.tierFlag_ > 2 ) {
     std::cerr << "Error: tierFlag must be 0, 1, or 2\n";

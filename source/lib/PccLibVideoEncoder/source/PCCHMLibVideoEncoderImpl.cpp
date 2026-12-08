@@ -33,6 +33,7 @@
 
 #include "PCCCommon.h"
 #include "PCCLogger.h"
+#include <stdexcept>
 
 #ifdef USE_HMLIB_VIDEO_CODEC
 #ifdef PCC_HM_UNPATCHED
@@ -62,7 +63,9 @@ template <typename T>
 Void PCCHMLibVideoEncoderImpl<T>::encode( PCCVideo<T, 3>    &videoSrc,
                                           std::string        arguments,
                                           PCCVideoBitstream &bitstream,
-                                          PCCVideo<T, 3>    &videoRec ) {
+                                          PCCVideo<T, 3>    &videoRec,
+                                          size_t             maxCodedWidth,
+                                          size_t             maxCodedHeight ) {
   std::ostringstream  oss( ostringstream::binary | ostringstream::out );
   std::ostream       &bitstreamFile = oss;
   std::istringstream  iss( arguments );
@@ -89,6 +92,15 @@ Void PCCHMLibVideoEncoderImpl<T>::encode( PCCVideo<T, 3>    &videoSrc,
     return;
   }
   for ( size_t i = 0; i < args.size(); i++ ) { delete[] args[i]; }
+  if ( ( maxCodedWidth || maxCodedHeight ) && ( m_level == Level::NONE || m_profile == Profile::NONE ) ) {
+    destroy();
+    throw std::invalid_argument( "Automatic packed maps require an HM profile and level in the video configuration" );
+  }
+  if ( ( maxCodedWidth && static_cast<size_t>( m_iSourceWidth ) > maxCodedWidth ) ||
+       ( maxCodedHeight && static_cast<size_t>( m_iSourceHeight ) > maxCodedHeight ) ) {
+    destroy();
+    throw std::invalid_argument( "HM coded picture dimensions after padding exceed the packed map limits" );
+  }
   m_framesToBeEncoded     = std::min( m_framesToBeEncoded, (int)videoSrc.getFrameCount() );
   TComPicYuv *pcPicYuvOrg = new TComPicYuv;
   TComPicYuv *pcPicYuvRec = NULL;

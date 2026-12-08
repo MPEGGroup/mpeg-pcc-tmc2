@@ -100,6 +100,27 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                           SampleStreamV3CUnit           &ssvu,
                           std::vector<uint8_t>          &lodAssignment,
                           PCCLogger                     &logger ) {
+  if ( params.automaticPackedMaps_ ) {
+    if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
+      std::cerr << "Automatic packed maps require positive dimensions and spatial packing." << std::endl;
+      return -1;
+    }
+    if ( ( params.packGeometry_ || params.packAttributes_ ) && params.packQP_.empty() ) {
+      std::cerr << "Automatic packed maps require at least one packQP value." << std::endl;
+      return -1;
+    }
+#ifdef USE_HMLIB_VIDEO_CODEC
+    if ( ( params.packGeometry_ || params.packAttributes_ ) && params.videoCodecId_ != HMLIB ) {
+      std::cerr << "Automatic packed maps currently support only the HM library video encoder." << std::endl;
+      return -1;
+    }
+#else
+    if ( params.packGeometry_ || params.packAttributes_ ) {
+      std::cerr << "Automatic packed maps require the HM library video encoder." << std::endl;
+      return -1;
+    }
+#endif
+  }
   if ( params.tierFlag_ < 0 || params.tierFlag_ > 2 ) {
     std::cerr << "Invalid GS tier_flag: " << params.tierFlag_ << std::endl;
     return -1;
@@ -193,6 +214,10 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   }
 
   if ( !levelFits ) {
+    if ( params.automaticPackedMaps_ ) {
+      std::cerr << "Error: no requested GS level/tier satisfies the automatic packed map configuration." << std::endl;
+      return -1;
+    }
     if ( requiredLevelIdc_ != 255 ) {
       std::cerr << "WARNING: No requested GS level/tier satisfies the measured one-second window"
                 << " (splats/frame=" << levelMetrics.maxGSSize

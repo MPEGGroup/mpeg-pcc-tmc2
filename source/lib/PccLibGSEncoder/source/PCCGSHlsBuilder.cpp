@@ -35,6 +35,7 @@
 #include "PCCGSEncoderConstant.h"
 #include "PCCGSConformance.h"
 #include "CameraModelInfo.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -42,6 +43,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 using namespace pcc;
 
@@ -833,12 +835,15 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     };
 
     if ( params.packGeometry_ ) {
-      for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( params.geometryPackedMapIndex_, 1 );
+      for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel )
+        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, 1 );
     }
     if ( params.packAttributes_ ) {
       for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
         for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
-          const auto mapIdx = params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx );
+          const auto mapIdx = params.automaticPackedMaps_
+                                  ? 0
+                                  : params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx );
           for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, 1 );
         }
       }
@@ -866,7 +871,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
         pin.setGeometryPresentFlag( true );
         auto &region = pin.addRegion();
         region.setTypeIdMinus2( V3C_GVD - 2 );
-        region.setPackedMapIndex( params.geometryPackedMapIndex_ );
+        region.setPackedMapIndex( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_ );
         if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
 
         if ( params.temporalPacking_ )
@@ -884,8 +889,10 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
           for ( uint8_t partIdx = 0; partIdx <= ai.getAttributeDimensionPartitionsMinus1( attrIdx ); ++partIdx ) {
             auto &region = pin.addRegion();
             region.setTypeIdMinus2( V3C_AVD - 2 );
-            region.setPackedMapIndex(
-                params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ), partIdx ) );
+            region.setPackedMapIndex( params.automaticPackedMaps_
+                                          ? 0
+                                          : params.getPackedMapIndexByAttributeTypeId( ai.getAttributeTypeId( attrIdx ),
+                                                                                       partIdx ) );
             region.setAttrIndex( attrIdx );
             region.setAttrPartitionIndex( partIdx );
             if ( lodSplitActive ) { region.setRegionLodMask( static_cast<uint8_t>( 1U << lodLevel ) ); }
@@ -906,7 +913,9 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     std::vector<int> packedMapsColumnsCount = params.packedMapColumnsCount_;
     packedMapsColumnsCount.resize( packedRegionsPerMap.size(), 1 );
     for ( const auto columns : packedMapsColumnsCount ) {
-      if ( columns <= 0 ) { throw std::invalid_argument( "Packed map column counts must be positive" ); }
+      if ( !params.automaticPackedMaps_ && columns <= 0 ) {
+        throw std::invalid_argument( "Packed map column counts must be positive" );
+      }
     }
 
     // LoD: populate packing_information LoD fields only when LoD regions were actually created
@@ -923,7 +932,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
       for ( size_t i = 0; i < nextConstituentFrameIndex.size(); ++i )
         pin.setConstituentFrameCountMinus1( i, nextConstituentFrameIndex[i] - 1 );
 
-    if ( params.implicitPacking_ ) {
+    if ( params.implicitPacking_ && !params.automaticPackedMaps_ ) {
       vpe.setImplicitPackingMode( ImplicitPackingMode::implicit_mode );
 
       if ( params.temporalPacking_ ) {
@@ -984,6 +993,98 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
   const auto height = vps.getFrameHeight( ATLAS_INDEX );
   auto      &pve    = vps.getVpsPackedVideoExtension();
   auto      &pin    = pve.getPackingInformation( ATLAS_INDEX );
+
+  if ( params.automaticPackedMaps_ ) {
+    if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
+      throw std::invalid_argument( "Automatic packed maps require positive dimensions and spatial packing" );
+    }
+    constexpr size_t alignment = 64;
+    const size_t maxWidth  = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
+    const size_t maxHeight = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
+    const size_t regionCount = pin.getRegionsCountMinus1() + 1;
+    if ( regionCount > 256 || width == 0 || height == 0 || width > 65535 || height > 65535 ||
+         width % 2 != 0 || height % 2 != 0 ) {
+      throw std::invalid_argument( "Automatic packed maps exceed the supported region or atlas dimensions" );
+    }
+    if ( width > maxWidth || height > maxHeight ) {
+      throw std::invalid_argument( "An atlas component exceeds the automatic packed map dimensions" );
+    }
+    std::vector<size_t> order( regionCount );
+    for ( size_t i = 0; i < regionCount; ++i ) { order[i] = i; }
+    std::stable_sort( order.begin(), order.end(), [&pin]( size_t a, size_t b ) {
+      const auto &lhs = pin.getRegion( a );
+      const auto &rhs = pin.getRegion( b );
+      return std::make_tuple( lhs.getTypeIdMinus2(), lhs.getAttrIndex(), lhs.getAttrPartitionIndex(),
+                              lhs.getRegionLodMask() ) <
+             std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(), rhs.getAttrPartitionIndex(),
+                              rhs.getRegionLodMask() );
+    } );
+
+    struct MapLayout {
+      size_t x{}, y{}, rowHeight{}, count{};
+    };
+    std::vector<MapLayout> maps( 1 );
+    const size_t columns = std::min<size_t>( maxWidth / width, 256 );
+    const size_t layoutWidth = params.implicitPacking_ ? std::min( maxWidth, columns * width ) : maxWidth;
+    for ( const auto index : order ) {
+      auto &region = pin.getRegion( index );
+      const size_t regionWidth  = pin.getLodEnabledFlag() ? size_t{ region.getWidthMinus1() } + 1 : width;
+      const size_t regionHeight = pin.getLodEnabledFlag() ? size_t{ region.getHeightMinus1() } + 1 : height;
+      if ( regionWidth > maxWidth || regionHeight > maxHeight || regionWidth % 2 != 0 || regionHeight % 2 != 0 ||
+           region.getUnpackTopLeftX() % 2 != 0 || region.getUnpackTopLeftY() % 2 != 0 ) {
+        throw std::invalid_argument( "A packed region exceeds the dimensions or chroma alignment requirements" );
+      }
+      if ( !pin.getLodEnabledFlag() ) {
+        region.setWidthMinus1( static_cast<uint16_t>( width - 1 ) );
+        region.setHeightMinus1( static_cast<uint16_t>( height - 1 ) );
+      }
+      auto *map = &maps.back();
+      if ( map->x + regionWidth > layoutWidth ) {
+        map->x = 0;
+        map->y += map->rowHeight;
+        map->y += map->y % 2;
+        map->rowHeight = 0;
+      }
+      if ( map->y + regionHeight > maxHeight || map->x > 65535 || map->y > 65535 ) {
+        if ( maps.size() >= MAX_NUM_ATTR_PARTITIONS ) {
+          throw std::invalid_argument( "Automatic packing exceeds the supported number of packed maps" );
+        }
+        maps.push_back( {} );
+        map = &maps.back();
+      }
+      region.setPackedMapIndex( static_cast<uint8_t>( maps.size() - 1 ) );
+      region.setTopLeftX( static_cast<uint16_t>( map->x ) );
+      region.setTopLeftY( static_cast<uint16_t>( map->y ) );
+      map->x += regionWidth;
+      map->x += map->x % 2;
+      map->rowHeight = std::max( map->rowHeight, regionHeight );
+      ++map->count;
+    }
+    pin.setPackedMapCountMinus1( static_cast<uint8_t>( maps.size() - 1 ) );
+    pve.setMultiplePackedMapsEnabledFlag( maps.size() > 1 );
+    pve.setImplicitPackingMode( params.implicitPacking_ ? ImplicitPackingMode::implicit_mode
+                                                       : ImplicitPackingMode::explicit_mode );
+    if ( params.implicitPacking_ ) {
+      for ( size_t k = 0; k < maps.size(); ++k ) {
+        const size_t mapColumns = std::min( columns, maps[k].count );
+        const size_t mapRows = ( maps[k].count + mapColumns - 1 ) / mapColumns;
+        if ( mapColumns > 256 || mapRows > 256 ) {
+          throw std::invalid_argument( "Automatic packed map grid exceeds implementation limits" );
+        }
+        pin.setPackedMapGridColumnsMinus1( k, static_cast<uint8_t>( mapColumns - 1 ) );
+        pin.setPackedMapGridRowsMinus1( k, static_cast<uint8_t>( mapRows - 1 ) );
+      }
+      pve.initializeBoundingBoxes( vps );
+    }
+    for ( size_t i = 0; i < regionCount; ++i ) {
+      const auto &region = pin.getRegion( i );
+      std::cout << "automatic region " << i << ": map=" << int( region.getPackedMapIndex() )
+                << " position=" << region.getTopLeftX() << "," << region.getTopLeftY()
+                << " size=" << size_t{ region.getWidthMinus1() } + 1 << "x"
+                << size_t{ region.getHeightMinus1() } + 1 << "\n";
+    }
+    return;
+  }
 
   // Pad packedMapColumnsCount to cover all packed maps, defaulting to 1 column.
   std::vector<int> packedMapsColumnsCount = params.packedMapColumnsCount_;
