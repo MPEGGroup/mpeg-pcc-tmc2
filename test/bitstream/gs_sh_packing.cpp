@@ -1,9 +1,12 @@
 #include "PCCGSHlsBuilder.h"
 #include "PCCGSMapGenerator.h"
 #include "PCCGSPackedMap.h"
+#include "PCCGSPatchGenerator.h"
 #include "PCCBitstream.h"
 
+#include <algorithm>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 #define private public
@@ -335,7 +338,14 @@ static bool testAutomaticRegionLimit( size_t shCount, bool shouldFit ) {
   asps.setGeometry3dBitdepthMinus1( 17 );
   auto &afps = hls.addAtlasFrameParameterSet( 0 );
   afps.setAtlasSequenceParameterSetId( 0 );
-  std::vector<GSEncoderPatchInformation> patches;
+  std::vector<GSEncoderPatchInformation> patches( 4 );
+  for ( size_t i = 0; i < patches.size(); ++i ) {
+    patches[i].patch.u0_    = ( i % 2 ) * 64;
+    patches[i].patch.v0_    = ( i / 2 ) * 64;
+    patches[i].patch.sizeU_ = 64;
+    patches[i].patch.sizeV_ = 64;
+    patches[i].patch.setNumberOfRawPoints( 1 );
+  }
   PCCGSHlsBuilder builder;
   builder.addAtlasFrame( hls, patches, 128, 128, params );
 
@@ -471,6 +481,65 @@ static bool testAutomaticAtlasTiling( bool crossTilePatch ) {
   return true;
 }
 
+static bool testSpatialAtlasTiling() {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_                 = true;
+  params.packAttributes_                      = true;
+  params.packGeometry_                        = false;
+  params.occupancyResolution_                 = 1;
+  params.minimumImageWidth_                   = 64;
+  params.minimumImageHeight_                  = 64;
+  params.patchTranspositionFlag_              = true;
+  params.raw3dOffsetBitCountExplicitModeFlag_ = false;
+  params.geometryBitDepth2D_                  = 8;
+  params.maxPackedMapWidth_                   = 64;
+  params.maxPackedMapHeight_                  = 128;
+
+  // One 3000-point region exceeds a 64x128 tile and must be split; a distant 1000-point region needs its own space.
+  PCCPointSet3 source;
+  for ( size_t i = 0; i < 4000; ++i ) {
+    const double x = i < 3000 ? double( i % 50 ) : 600.0 + double( i % 10 );
+    source.addPoint( PCCPoint3D( x, double( ( i / 50 ) % 60 ), double( i % 7 ) ) );
+  }
+  std::vector<uint8_t>    lodAssignment;
+  PCCAdaptationParameters adaptationParams;
+  PCCGSPatchGenerator     generator;
+  const auto              result = generator.generate( source, lodAssignment, params, adaptationParams );
+
+  size_t tileCount = 0;
+  for ( const auto &patchInfo : result.patches ) { tileCount = std::max( tileCount, patchInfo.patch.tileIndex_ + 1 ); }
+  if ( !check(
+           tileCount >= 2 && result.patches.size() >= 3 && result.mapWidth == tileCount * 64 && result.mapHeight == 128,
+           "Spatial atlas tiling produced an unexpected tile grid" ) )
+    return false;
+
+  std::vector<size_t>                 pointUses( source.getPointCount(), 0 );
+  std::set<std::pair<size_t, size_t>> samples;
+  size_t                              sampleCount = 0;
+  for ( const auto &patchInfo : result.patches ) {
+    const auto  &patch = patchInfo.patch;
+    const size_t tileX = patch.tileIndex_ * 64;
+    if ( !check( patch.u0_ >= tileX && patch.u0_ + patch.sizeU_ <= tileX + 64 && patch.v0_ + patch.sizeV_ <= 128,
+                 "A spatially tiled patch crosses its atlas tile" ) )
+      return false;
+    for ( const auto pointIndex : patchInfo.pointsIndicesInPatch ) { ++pointUses[pointIndex]; }
+    for ( const auto &component : patchInfo.pointsPositionsIn2D ) {
+      for ( const auto &position : component ) {
+        if ( !check( size_t( position.x ) >= patch.u0_ && size_t( position.x ) < patch.u0_ + patch.sizeU_ &&
+                         size_t( position.y ) >= patch.v0_ && size_t( position.y ) < patch.v0_ + patch.sizeV_,
+                     "A raw point sample lies outside its patch" ) )
+          return false;
+        samples.insert( { size_t( position.x ), size_t( position.y ) } );
+        ++sampleCount;
+      }
+    }
+  }
+  return check( std::all_of( pointUses.begin(), pointUses.end(), []( size_t uses ) { return uses == 1; } ),
+                "Spatial atlas tiling lost or duplicated source points" ) &&
+         check( samples.size() == sampleCount && sampleCount == 3 * source.getPointCount(),
+                "Spatially tiled raw point samples overlap" );
+}
+
 static bool testAutomaticLodOrder() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
@@ -523,7 +592,7 @@ int main() {
   if ( !testCtcGroupsWithGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
        !testAutomaticOversizedRegion() || !testAutomaticRegionLimit( 13, true ) ||
        !testAutomaticRegionLimit( 14, false ) || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
-       !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) )
+       !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) || !testSpatialAtlasTiling() )
     return 1;
   return 0;
 }

@@ -39,6 +39,7 @@
 #include "PCCGSEncoderParameters.h"
 #include "PCCAdaptation.h"
 #include "PCCGSPatchInfo.h"
+#include <array>
 
 namespace pcc {
 
@@ -91,8 +92,42 @@ class PCCGSPatchGenerator {
 
   /**
    * @brief Pack raw patches into 2D space using Morton algorithm
+   *
+   * In automatic packed-map mode, a layout that exceeds the packed-map limits is replaced by spatial atlas tiles.
    */
-  void packRawPatches2DMorton( const PCCGSEncoderParameters &params );
+  void packRawPatches2DMorton( const PCCPointSet3 &source, const PCCGSEncoderParameters &params );
+
+  /**
+   * @brief Pack spatially ordered raw patches into a grid of bounded, 64-aligned atlas tiles
+   */
+  void packRawPatches2DTiled( const PCCPointSet3 &source, const PCCGSEncoderParameters &params );
+
+  /**
+   * @brief Split raw patches with more than maxPoints points into spatially compact child patches
+   */
+  void splitOversizedPatches( const PCCPointSet3 &source, size_t maxPoints );
+
+  void sortRawPatchesForPacking( std::vector<size_t> &order, size_t occupancyResolution, size_t canvasU0 ) const;
+
+  /**
+   * @brief Place raw patches in a canvas of canvasU0 blocks; maxRows == 0 lets the canvas grow
+   * @return false if a bounded canvas cannot hold all patches
+   */
+  bool placeRawPatches( const std::vector<size_t>          &order,
+                        size_t                              occupancyResolution,
+                        size_t                              canvasU0,
+                        size_t                              maxRows,
+                        bool                                lowDelayEncoding,
+                        std::vector<std::array<size_t, 2>> &positions,
+                        size_t                             &usedRows ) const;
+
+  void finalizeRawPatchLayout( const std::vector<size_t>                &order,
+                               const std::vector<std::array<size_t, 2>> &positions,
+                               const std::vector<size_t>                &tileIndices,
+                               size_t                                    canvasU0,
+                               const PCCGSEncoderParameters             &params );
+
+  static void setLocalCoordinates( const PCCPointSet3 &source, GSEncoderPatchInformation &rawPatch );
 
   /**
    * @brief Pack raw patches into 2D space using simple algorithm
@@ -132,6 +167,7 @@ class PCCGSPatchGenerator {
   std::vector<GSEncoderPatchInformation> patches_;
   size_t                                 mapWidth_{ 0 };
   size_t                                 mapHeight_{ 0 };
+  bool                                   tiled_{ false };
 
   std::map<uint8_t, std::array<size_t, 4>> lodRegionBBoxes_;  // key=lodMask, value={minU0,minV0,maxU0,maxV0}
 };

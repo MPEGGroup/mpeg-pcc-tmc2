@@ -789,7 +789,7 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
     for ( size_t row = 0; row < rowHeights.size(); ++row ) {
       size_t left = 0;
       for ( size_t col = 0; col < columnWidths.size(); ++col ) {
-        atlasTiles_.push_back( { left, top, columnWidths[col], rowHeights[row] } );
+        atlasTiles_.push_back( { left, top, columnWidths[col], rowHeights[row], 0, 0 } );
         left += columnWidths[col];
       }
       top += rowHeights[row];
@@ -821,6 +821,22 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
       if ( !assigned ) {
         throw std::invalid_argument( "Automatic atlas tiling cannot preserve a generated patch within one tile" );
       }
+      auto &tile      = atlasTiles_[patchInfo.patch.tileIndex_];
+      tile.usedWidth  = std::max( tile.usedWidth, patchRight - tile.x );
+      tile.usedHeight = std::max( tile.usedHeight, patchBottom - tile.y );
+    }
+    for ( auto &tile : atlasTiles_ ) {
+      if ( !requiresTiling ) {
+        tile.usedWidth  = tile.width;
+        tile.usedHeight = tile.height;
+      } else if ( tile.usedWidth != 0 && tile.usedHeight != 0 ) {
+        tile.usedWidth = std::min( tile.width, ( tile.usedWidth + tileAlignment - 1 ) / tileAlignment * tileAlignment );
+        tile.usedHeight =
+            std::min( tile.height, ( tile.usedHeight + tileAlignment - 1 ) / tileAlignment * tileAlignment );
+      } else {
+        tile.usedWidth  = 0;
+        tile.usedHeight = 0;
+      }
     }
 
     if ( requiresTiling ) {
@@ -840,7 +856,7 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
       afps.setAtlasFrameTileInformationRbsp( afti );
     }
   }
-  if ( atlasTiles_.empty() ) { atlasTiles_.push_back( { 0, 0, mapWidth, mapHeight } ); }
+  if ( atlasTiles_.empty() ) { atlasTiles_.push_back( { 0, 0, mapWidth, mapHeight, mapWidth, mapHeight } ); }
   for ( auto &patchInfo : patches ) {
     if ( patchInfo.patch.tileIndex_ >= atlasTiles_.size() ) { patchInfo.patch.tileIndex_ = 0; }
   }
@@ -942,6 +958,11 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
       std::exit( -1 );
     }
     const size_t tileCount = params.automaticPackedMaps_ && !atlasTiles_.empty() ? atlasTiles_.size() : size_t{ 1 };
+    const auto   tileHasRegions = [this, &params]( size_t tileId ) {
+      return !params.automaticPackedMaps_ || atlasTiles_.empty() || atlasTiles_.at( tileId ).usedWidth != 0;
+    };
+    size_t occupiedTileCount = 0;
+    for ( size_t tileId = 0; tileId < tileCount; ++tileId ) { occupiedTileCount += tileHasRegions( tileId ) ? 1 : 0; }
     auto         packedRegionsPerMap = std::vector<size_t>{};
     size_t       regionCount         = 0;
     const auto   countRegion = [&packedRegionsPerMap, &regionCount, &params]( int packedMapIndex,
@@ -961,7 +982,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
 
     if ( params.packGeometry_ ) {
       for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel )
-        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, tileCount );
+        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, occupiedTileCount );
     }
     if ( params.packAttributes_ ) {
       for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
@@ -969,7 +990,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
           const auto mapIdx = params.automaticPackedMaps_ ? 0
                                                           : params.getPackedMapIndexByAttributeTypeId(
                                                                 ai.getAttributeTypeId( attrIdx ), partIdx );
-          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, tileCount );
+          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, occupiedTileCount );
         }
       }
     }
@@ -993,12 +1014,13 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
 
     for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) {
       for ( size_t tileId = 0; tileId < tileCount; ++tileId ) {
+        if ( !tileHasRegions( tileId ) ) { continue; }
         const auto initializeTileRegion = [this, tileId, &params]( PackedRegion &region ) {
           if ( !params.automaticPackedMaps_ || atlasTiles_.empty() ) { return; }
           const auto &tile = atlasTiles_.at( tileId );
           region.setTileId( static_cast<uint8_t>( tileId ) );
-          region.setWidthMinus1( static_cast<uint16_t>( tile.width - 1 ) );
-          region.setHeightMinus1( static_cast<uint16_t>( tile.height - 1 ) );
+          region.setWidthMinus1( static_cast<uint16_t>( tile.usedWidth - 1 ) );
+          region.setHeightMinus1( static_cast<uint16_t>( tile.usedHeight - 1 ) );
           region.setUnpackTopLeftX( static_cast<uint16_t>( tile.x ) );
           region.setUnpackTopLeftY( static_cast<uint16_t>( tile.y ) );
         };

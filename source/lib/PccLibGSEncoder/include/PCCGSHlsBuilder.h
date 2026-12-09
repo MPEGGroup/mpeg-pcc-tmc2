@@ -55,6 +55,8 @@ class PCCGSHlsBuilder {
     size_t y;
     size_t width;
     size_t height;
+    size_t usedWidth;  // 64-aligned extent covered by the tile's patches; 0 for an empty tile
+    size_t usedHeight;
   };
 
   PCCGSHlsBuilder()  = default;

@@ -153,7 +153,13 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
     hlsBuilder_.removeAtlasFrames( hls_ );
   }
   // 2. Generate patches (3D and 2D)
-  auto patchResult = patchGenerator_.generate( inputPointCloud, lodAssignment, params, adaptationParams );
+  PCCGSPatchResult patchResult;
+  try {
+    patchResult = patchGenerator_.generate( inputPointCloud, lodAssignment, params, adaptationParams );
+  } catch ( const std::invalid_argument &error ) {
+    std::cerr << "GS atlas layout error: " << error.what() << std::endl;
+    return -1;
+  }
 
   try {
     // 3. Add patch information to atlas HLS
