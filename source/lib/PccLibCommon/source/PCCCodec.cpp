@@ -1860,10 +1860,12 @@ void PCCCodec::generateRawPointsAttributefromVideoRecGS( PCCContext             
   auto &videoRawPointsGeometry = context.getVideoRawPointsGeometry();
   videoRawPointsGeometry.resize( context.size() );
 
+  // Geometry appends tiles in order, so attributes continue at the first point of the next tile.
+  size_t pointOffset = 0;
   for ( size_t tileIdx = 0; tileIdx < context.getFrame( frameIndex ).getNumTilesInAtlasFrame(); tileIdx++ ) {
     auto &tile = context.getFrame( frameIndex ).getTile( tileIdx );
     generateRawPointsAttributefromVideoRecGS( context, tile, frameIndex, attributeIdx, partitionIndex, pointCloud,
-                                              atlasBboxes );
+                                              pointOffset, atlasBboxes );
 
     size_t totalNumRawPoints = 0;
     for ( size_t i = 0; i < tile.getNumberOfRawPointsPatches(); i++ ) {
@@ -1883,12 +1885,12 @@ void PCCCodec::generateRawPointsAttributefromVideoRecGS( PCCContext             
                                                          size_t                           attributeIdx,
                                                          size_t                           partitionIndex,
                                                          PCCPointSet3                    &pointCloud,
+                                                         size_t                          &totalPoints,
                                                          const std::vector<PCCAtlasBbox> *atlasBboxes ) {
   size_t atlId = context.getAtlasIndex();
   auto  &vps   = context.getVps();
   auto   ai    = vps.getAttributeInformation( atlId );
   auto  &image = context.getVideoAttributesMultiple( atlId, attributeIdx, partitionIndex )[0].getFrame( frameIndex );
-  size_t totalPoints              = 0;
   size_t numberOfRawPointsPatches = tile.getNumberOfRawPointsPatches();
   auto   attributeTypeId          = ai.getAttributeTypeId( attributeIdx );
   size_t bitDepth                 = ai.getAttribute2dBitdepthMinus1( attributeIdx ) + 1;

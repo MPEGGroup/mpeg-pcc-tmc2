@@ -214,6 +214,7 @@ class PCCCodec {
                                                  size_t                           attributeIdx,
                                                  size_t                           partitionIndex,
                                                  PCCPointSet3                    &pointCloud,
+                                                 size_t                          &totalPoints,
                                                  const std::vector<PCCAtlasBbox> *atlasBboxes = nullptr );
 
   void generateRawPointsGeometryfromVideo( PCCContext &context, size_t frameIndex );
