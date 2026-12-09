@@ -89,6 +89,9 @@ instead of emitting an invalid stream. The packed video configuration must
 specify a conforming video codec level. With `CONFORMANCE_TRACE` enabled, the
 atlas and tile trace hashes cover every atlas tile, so the decoder conformance
 check also applies to tiled atlas frames.
+`test/bitstream/check_gs_v3c_structure.py` independently checks the tile,
+patch, packed-region and video-level constraints of a stream using the
+`v3c-cpp-coder` parser (`bin/parse_v3c_sample_stream`).
 
 The HM Main10 packed-video configuration and the lossless configuration used
 by r05 specify HEVC Level 6.2 for the 8192x4096 packed-picture limit. Custom
