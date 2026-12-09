@@ -86,8 +86,9 @@ packed regions per atlas (counting every tile, attribute partition and LoD),
 64 packed maps and 65535 samples in each atlas dimension. If the limits or
 patch layout do not permit a valid partition, encoding fails with an error
 instead of emitting an invalid stream. The packed video configuration must
-specify a conforming video codec level. GS trace hashes are currently not
-generated for multi-tile atlas frames.
+specify a conforming video codec level. With `CONFORMANCE_TRACE` enabled, the
+atlas and tile trace hashes cover every atlas tile, so the decoder conformance
+check also applies to tiled atlas frames.
 
 The HM Main10 packed-video configuration and the lossless configuration used
 by r05 specify HEVC Level 6.2 for the 8192x4096 packed-picture limit. Custom
