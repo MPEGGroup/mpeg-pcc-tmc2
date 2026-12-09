@@ -575,9 +575,9 @@ bool parseParameters( int                           argc,
     }
   }
   if ( encoderParams.automaticPackedMapsCtcQpGroups_ &&
-       ( !encoderParams.automaticPackedMaps_ || !encoderParams.packAttributes_ || encoderParams.packGeometry_ ||
+       ( !encoderParams.automaticPackedMaps_ || !encoderParams.packAttributes_ ||
          encoderParams.packQP_.empty() || encoderParams.packQP_.size() > 2 ) ) {
-    std::cerr << "Error: automaticPackedMapsCtcQpGroups requires automatic attribute packing, no packed geometry, "
+    std::cerr << "Error: automaticPackedMapsCtcQpGroups requires automatic attribute packing "
                  "and one or two packQP values\n";
     return false;
   }

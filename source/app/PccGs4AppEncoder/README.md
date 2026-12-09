@@ -80,8 +80,10 @@ For CTC comparisons, `automaticPackedMapsCtcQpGroups=1` separates SH regions
 from all other attribute regions, packing each group into as many maps as
 needed. Each non-SH map uses `packQP[0]`; each SH map uses `packQP[1]`, or
 `packQP[0]` if only one QP is supplied. This mode requires automatic attribute
-packing, one or two QPs, and unpacked geometry. It is enabled in
+packing and one or two QPs. It is enabled in
 `gs-ctc-anchor-auto-packed-maps.cfg` and disabled by default elsewhere.
+When geometry is packed in automatic mode, it uses separate geometry-only
+maps with `geometryQP` and `geometryConfig`.
 
 ## Complete Encoding Pipeline
 

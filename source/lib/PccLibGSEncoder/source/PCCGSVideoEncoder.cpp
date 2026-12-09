@@ -103,7 +103,25 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     frames.packedReconstructed.resize( mapsCount );
 
     for ( size_t packedMapIndex = 0; packedMapIndex < mapsCount; packedMapIndex++ ) {
-      const auto qp = params.automaticPackedMapsCtcQpGroups_
+      bool geometryMap = false;
+      if ( params.automaticPackedMaps_ && params.packGeometry_ ) {
+        for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+          const auto &region = pin.getRegion( i );
+          if ( region.getPackedMapIndex() == packedMapIndex && region.getRegionTypeId() == V3C_GVD ) {
+            geometryMap = true;
+          }
+        }
+        if ( geometryMap ) {
+          for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+            const auto &region = pin.getRegion( i );
+            if ( region.getPackedMapIndex() == packedMapIndex && region.getRegionTypeId() != V3C_GVD ) {
+              throw std::invalid_argument( "Automatic geometry maps cannot contain attribute regions" );
+            }
+          }
+        }
+      }
+      const auto qp = geometryMap ? params.geometryQP_
+                      : params.automaticPackedMapsCtcQpGroups_
                           ? getCtcPackedMapQP( packedMapIndex, pin, vps.getAttributeInformation( ATLAS_INDEX ),
                                                params.packQP_ )
                           : getPackedVideoQP( packedMapIndex, params );
@@ -114,8 +132,8 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
                    frames.packedReconstructed[packedMapIndex], qp,
-                   packedBitDepth,
-                   params.packedVideoEncoderConfig_ );
+                   geometryMap ? geometryBitDepth : packedBitDepth,
+                   geometryMap ? params.geometryVideoEncoderConfig_ : params.packedVideoEncoderConfig_ );
     }
 
   }

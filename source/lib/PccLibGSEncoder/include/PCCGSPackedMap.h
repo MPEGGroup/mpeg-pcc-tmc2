@@ -41,15 +41,34 @@
 
 namespace pcc {
 
-enum class CtcPackedMapGroup { nonSh, sh };
+enum class CtcPackedMapGroup { geometry, nonSh, sh };
 
 inline CtcPackedMapGroup getCtcPackedRegionGroup( const PackedRegion &region, AttributeInformation &attributes ) {
+  if ( region.getRegionTypeId() == V3C_GVD ) { return CtcPackedMapGroup::geometry; }
   if ( region.getRegionTypeId() != V3C_AVD || region.getAttrIndex() >= attributes.getAttributeCount() ) {
-    throw std::invalid_argument(
-        "CTC packed-map groups require valid attribute regions and do not support packed geometry" );
+    throw std::invalid_argument( "Automatic packed-map groups require valid geometry or attribute regions" );
   }
   return attributes.getAttributeTypeId( region.getAttrIndex() ) == ATTR_SPHERICAL_HARMONICS ? CtcPackedMapGroup::sh
                                                                                             : CtcPackedMapGroup::nonSh;
+}
+
+inline CtcPackedMapGroup getCtcPackedMapGroup( size_t                packedMapIndex,
+                                               PackingInformation   &packing,
+                                               AttributeInformation &attributes ) {
+  bool              found = false;
+  CtcPackedMapGroup group = CtcPackedMapGroup::nonSh;
+  for ( size_t i = 0; i <= packing.getRegionsCountMinus1(); ++i ) {
+    const auto &region = packing.getRegion( i );
+    if ( region.getPackedMapIndex() != packedMapIndex ) { continue; }
+    const auto regionGroup = getCtcPackedRegionGroup( region, attributes );
+    if ( found && regionGroup != group ) {
+      throw std::invalid_argument( "An automatic packed map contains incompatible component groups" );
+    }
+    group = regionGroup;
+    found = true;
+  }
+  if ( !found ) { throw std::invalid_argument( "CTC packed map contains no regions" ); }
+  return group;
 }
 
 inline int32_t getCtcPackedMapQP( size_t                      packedMapIndex,
@@ -59,19 +78,10 @@ inline int32_t getCtcPackedMapQP( size_t                      packedMapIndex,
   if ( qps.empty() || qps.size() > 2 ) {
     throw std::invalid_argument( "CTC packed-map groups require one or two packQP values" );
   }
-  bool              found = false;
-  CtcPackedMapGroup group = CtcPackedMapGroup::nonSh;
-  for ( size_t i = 0; i <= packing.getRegionsCountMinus1(); ++i ) {
-    const auto &region = packing.getRegion( i );
-    if ( region.getPackedMapIndex() != packedMapIndex ) { continue; }
-    const auto regionGroup = getCtcPackedRegionGroup( region, attributes );
-    if ( found && regionGroup != group ) {
-      throw std::invalid_argument( "A CTC packed map contains both SH and non-SH attributes" );
-    }
-    group = regionGroup;
-    found = true;
+  const auto group = getCtcPackedMapGroup( packedMapIndex, packing, attributes );
+  if ( group == CtcPackedMapGroup::geometry ) {
+    throw std::invalid_argument( "A geometry packed map requires geometryQP" );
   }
-  if ( !found ) { throw std::invalid_argument( "CTC packed map contains no regions" ); }
   return qps[group == CtcPackedMapGroup::sh && qps.size() == 2 ? 1 : 0];
 }
 

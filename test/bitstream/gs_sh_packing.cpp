@@ -209,7 +209,7 @@ static bool testAutomaticCtcGroups( bool implicit ) {
   return check( false, "A mixed SH and non-SH map was accepted" );
 }
 
-static bool testCtcGroupsRejectGeometry() {
+static bool testCtcGroupsWithGeometry() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_            = true;
   params.automaticPackedMapsCtcQpGroups_ = true;
@@ -217,10 +217,15 @@ static bool testCtcGroupsRejectGeometry() {
   PCCHighLevelSyntax hls;
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
-  try {
-    builder.updateVps( hls, 64, 64, params );
-  } catch ( const std::invalid_argument & ) { return true; }
-  return check( false, "CTC grouped packing accepted packed geometry" );
+  builder.updateVps( hls, 64, 64, params );
+  auto &vps = hls.getVps();
+  auto &pin = vps.getVpsPackedVideoExtension().getPackingInformation( 0 );
+  auto &attributes = vps.getAttributeInformation( 0 );
+  return check( pin.getPackedMapCountMinus1() == 2 &&
+                    getCtcPackedMapGroup( 0, pin, attributes ) == CtcPackedMapGroup::geometry &&
+                    getCtcPackedMapQP( 1, pin, attributes, { 17, 13 } ) == 17 &&
+                    getCtcPackedMapQP( 2, pin, attributes, { 17, 13 } ) == 13,
+                "CTC geometry, non-SH and SH maps were not separated" );
 }
 
 static bool testCtcGroupsWithLod() {
@@ -327,7 +332,7 @@ static bool testAutomaticGeometryOrder() {
   builder.updateVps( hls, 64, 64, params );
   auto &pin = hls.getVps().getVpsPackedVideoExtension().getPackingInformation( 0 );
   return check( pin.getRegion( 0 ).getRegionTypeId() == V3C_GVD && pin.getRegion( 0 ).getPackedMapIndex() == 0 &&
-                    pin.getRegion( 1 ).getPackedMapIndex() == 0 && pin.getRegion( 2 ).getPackedMapIndex() == 1 &&
+                    pin.getRegion( 1 ).getPackedMapIndex() == 1 && pin.getRegion( 2 ).getPackedMapIndex() == 1 &&
                     pin.getPackedMapCountMinus1() == 2,
                 "Automatic geometry ordering is incorrect" );
 }
@@ -482,7 +487,7 @@ int main() {
          !testAutomaticCtcGroups( implicit ) )
       return 1;
   }
-  if ( !testCtcGroupsRejectGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
+  if ( !testCtcGroupsWithGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
        !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
        !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) )
     return 1;

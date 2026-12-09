@@ -103,9 +103,9 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                           std::vector<uint8_t>          &lodAssignment,
                           PCCLogger                     &logger ) {
   if ( params.automaticPackedMapsCtcQpGroups_ &&
-       ( !params.automaticPackedMaps_ || !params.packAttributes_ || params.packGeometry_ || params.packQP_.empty() ||
+       ( !params.automaticPackedMaps_ || !params.packAttributes_ || params.packQP_.empty() ||
          params.packQP_.size() > 2 ) ) {
-    std::cerr << "CTC packed-map groups require automatic attribute packing, no packed geometry, "
+    std::cerr << "CTC packed-map groups require automatic attribute packing "
                  "and one or two packQP values." << std::endl;
     return -1;
   }

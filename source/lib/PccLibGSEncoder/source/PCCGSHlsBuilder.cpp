@@ -76,7 +76,9 @@ bool getProfileString( const std::string &configFile, std::string &profile ) {
 bool detectCodecGroupIdc( const PCCGSEncoderParameters &params, uint8_t &profileCodecGroupIdc ) {
   if ( PCCGSConformance::deriveProfileCodecGroupIdc( params.videoCodecId_, {}, profileCodecGroupIdc ) ) { return true; }
   auto configFiles = std::vector<std::string>{};
-  if ( !params.packGeometry_ ) { configFiles.push_back( params.geometryVideoEncoderConfig_ ); }
+  if ( !params.packGeometry_ || params.automaticPackedMaps_ ) {
+    configFiles.push_back( params.geometryVideoEncoderConfig_ );
+  }
   if ( !params.packAttributes_ ) { configFiles.push_back( params.attributeVideoEncoderConfig_ ); }
   if ( params.packGeometry_ || params.packAttributes_ ) { configFiles.push_back( params.packedVideoEncoderConfig_ ); }
   auto profiles = std::vector<std::string>{};
@@ -1121,8 +1123,8 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
   auto      &pin    = pve.getPackingInformation( ATLAS_INDEX );
 
   if ( params.automaticPackedMaps_ ) {
-    if ( params.automaticPackedMapsCtcQpGroups_ && ( params.packGeometry_ || !params.packAttributes_ ) ) {
-      throw std::invalid_argument( "CTC packed-map groups require attribute packing without packed geometry" );
+    if ( params.automaticPackedMapsCtcQpGroups_ && !params.packAttributes_ ) {
+      throw std::invalid_argument( "CTC packed-map groups require attribute packing" );
     }
     if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
       throw std::invalid_argument( "Automatic packed maps require positive dimensions and spatial packing" );
@@ -1142,11 +1144,11 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     std::stable_sort( order.begin(), order.end(), [&pin, &params, &attributes]( size_t a, size_t b ) {
       const auto &lhs = pin.getRegion( a );
       const auto &rhs = pin.getRegion( b );
-      if ( params.automaticPackedMapsCtcQpGroups_ ) {
-        const auto lhsGroup = getCtcPackedRegionGroup( lhs, attributes );
-        const auto rhsGroup = getCtcPackedRegionGroup( rhs, attributes );
-        if ( lhsGroup != rhsGroup ) { return lhsGroup < rhsGroup; }
-      }
+      const auto lhsGroup = getCtcPackedRegionGroup( lhs, attributes );
+      const auto rhsGroup = getCtcPackedRegionGroup( rhs, attributes );
+      if ( lhsGroup != rhsGroup &&
+           ( params.automaticPackedMapsCtcQpGroups_ || lhsGroup == CtcPackedMapGroup::geometry ||
+             rhsGroup == CtcPackedMapGroup::geometry ) ) { return lhsGroup < rhsGroup; }
       return std::make_tuple( lhs.getTypeIdMinus2(), lhs.getAttrIndex(), lhs.getAttrPartitionIndex(),
                               lhs.getRegionLodMask() ) < std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(),
                                                                           rhs.getAttrPartitionIndex(),
@@ -1163,9 +1165,11 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     CtcPackedMapGroup      previousGroup = CtcPackedMapGroup::nonSh;
     for ( const auto index : order ) {
       auto &region = pin.getRegion( index );
-      if ( params.automaticPackedMapsCtcQpGroups_ ) {
+      if ( params.automaticPackedMapsCtcQpGroups_ || params.packGeometry_ ) {
         const auto group = getCtcPackedRegionGroup( region, attributes );
-        if ( !firstRegion && group != previousGroup ) {
+        if ( !firstRegion && group != previousGroup &&
+             ( params.automaticPackedMapsCtcQpGroups_ || group == CtcPackedMapGroup::geometry ||
+               previousGroup == CtcPackedMapGroup::geometry ) ) {
           if ( maps.size() >= MAX_NUM_ATTR_PARTITIONS ) {
             throw std::invalid_argument( "Automatic packing exceeds the supported number of packed maps" );
           }
