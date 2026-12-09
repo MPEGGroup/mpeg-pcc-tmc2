@@ -565,7 +565,12 @@ static bool testSpatialLodTiling() {
     source.addPoint( PCCPoint3D( x, double( ( i / 50 ) % 60 ), double( i % 7 ) ) );
     lodAssignment.push_back( i < 1000 ? 1 : 2 );
   }
+  // Adaptive SH quantization splits every patch into two groups; the split patches keep their LoD mask.
+  source.addQuantizationGroupIds();
+  for ( size_t i = 0; i < source.getPointCount(); ++i ) { source.setQuantizationGroupId( i, i % 2 ); }
+  source.getQuantizationGroupBitDepthDeltas() = { 0, 1 };
   PCCAdaptationParameters adaptationParams;
+  adaptationParams.enableAdaptiveShQuantization_ = true;
   PCCGSPatchGenerator     generator;
   const auto              result = generator.generate( source, lodAssignment, params, adaptationParams );
   const auto             &bboxes = generator.getLodRegionBBoxes();
@@ -578,7 +583,10 @@ static bool testSpatialLodTiling() {
 
   for ( const auto &patchInfo : result.patches ) {
     const auto &patch = patchInfo.patch;
-    const auto &bb    = bboxes.at( key( patch.tileIndex_, patch.getLodMask() ) );
+    if ( !check( bboxes.count( key( patch.tileIndex_, patch.getLodMask() ) ) == 1,
+                 "A patch lost its LoD mask or has no (tile, LoD) region" ) )
+      return false;
+    const auto &bb = bboxes.at( key( patch.tileIndex_, patch.getLodMask() ) );
     if ( !check( patch.u0_ >= bb[0] && patch.v0_ >= bb[1] && patch.u0_ + patch.sizeU0_ <= bb[2] &&
                      patch.v0_ + patch.sizeV0_ <= bb[3],
                  "A patch lies outside its (tile, LoD) region" ) )

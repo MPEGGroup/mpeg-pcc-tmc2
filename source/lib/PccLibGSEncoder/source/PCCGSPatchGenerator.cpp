@@ -548,8 +548,8 @@ void PCCGSPatchGenerator::packRawPatches2DMorton( const PCCPointSet3 &source, co
   for ( size_t i = 0; i < order.size(); ++i ) { order[i] = i; }
   if ( lowDelayEncoding ) {
     sortRawPatchesForPacking( order, oR, canvasU0 );
-    // Manual LoD layouts keep their previous order; automatic regions need one band per LoD.
-    if ( usesAutomaticAtlasTiling( params ) ) { groupRawPatchesByLod( order ); }
+    // LoD regions are bounding boxes, so each LoD needs its own band; this is a no-op without LoD.
+    groupRawPatchesByLod( order );
   }
 
   std::vector<std::array<size_t, 2>> positions;
@@ -1058,6 +1058,7 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
   // for each group, store list of patches
   std::vector<std::vector<std::vector<size_t>>> perGroupPointsIndicesInPatch( maxQuantizationGroupId + 1 );
   std::vector<std::vector<PCCVector3<size_t>>>  perGroupPatchUVDs( maxQuantizationGroupId + 1 );
+  std::vector<std::vector<uint8_t>>             perGroupLodMasks( maxQuantizationGroupId + 1 );
 
   std::cout << "Split patches with adaptive quantization." << std::endl;
   for ( const auto &patchInfo : patches ) {
@@ -1076,6 +1077,7 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
         continue;  // Don't create empty patch
       }
       perGroupPatchUVDs[g].push_back( rawPatchUVD );
+      perGroupLodMasks[g].push_back( patchInfo.patch.getLodMask() );
     }
   }
   std::vector<GSEncoderPatchInformation> splitPatches;
@@ -1091,10 +1093,15 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
         bbox.min_[j] = rawPatchUVD[j];  // NOTE: bbox.max is unused
       }
       const auto               &rawPointsBBox = perPatchSrcIdx[p];
-      GSEncoderPatchInformation patchInfo     = createPatchInfo( bbox, 0, rawPointsBBox );
+      GSEncoderPatchInformation patchInfo     = createPatchInfo( bbox, perGroupLodMasks[g][p], rawPointsBBox );
       patchInfo.patch.shBitdepthDelta_        = source.getQuantizationGroupBitDepthDelta( g );
       splitPatches.push_back( patchInfo );
     }
   }
+  // Keep the patches of each LoD level contiguous, as the input patches are.
+  std::stable_sort( splitPatches.begin(), splitPatches.end(),
+                    []( const GSEncoderPatchInformation &lhs, const GSEncoderPatchInformation &rhs ) {
+                      return lhs.patch.getLodMask() < rhs.patch.getLodMask();
+                    } );
   return splitPatches;
 }

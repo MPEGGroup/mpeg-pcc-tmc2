@@ -821,6 +821,9 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
       auto &tile      = atlasTiles_[patchInfo.patch.tileIndex_];
       tile.usedWidth  = std::max( tile.usedWidth, patchRight - tile.x );
       tile.usedHeight = std::max( tile.usedHeight, patchBottom - tile.y );
+      if ( params.lodSplitRatios_.size() >= 2 && patchInfo.patch.getLodMask() == 0 ) {
+        throw std::invalid_argument( "Automatic atlas tiling requires a LoD mask for every patch" );
+      }
       tile.lodMasks |= patchInfo.patch.getLodMask();
     }
     for ( auto &tile : atlasTiles_ ) {
