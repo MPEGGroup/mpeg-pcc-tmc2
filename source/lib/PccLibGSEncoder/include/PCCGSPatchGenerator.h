@@ -74,7 +74,7 @@ class PCCGSPatchGenerator {
                              const PCCGSEncoderParameters  &params,
                              const PCCAdaptationParameters &adaptationParams );
 
-  std::map<uint8_t, std::array<size_t, 4>> &getLodRegionBBoxes() { return lodRegionBBoxes_; }
+  std::map<std::pair<size_t, uint8_t>, std::array<size_t, 4>> &getLodRegionBBoxes() { return lodRegionBBoxes_; }
 
  private:
   /**
@@ -110,7 +110,13 @@ class PCCGSPatchGenerator {
   void sortRawPatchesForPacking( std::vector<size_t> &order, size_t occupancyResolution, size_t canvasU0 ) const;
 
   /**
+   * @brief Stable-sort patches by LoD mask so that every LoD group forms one contiguous band
+   */
+  void groupRawPatchesByLod( std::vector<size_t> &order ) const;
+
+  /**
    * @brief Place raw patches in a canvas of canvasU0 blocks; maxRows == 0 lets the canvas grow
+   * @param lodBandAlignment block-row alignment of the first row of every LoD band after the first
    * @return false if a bounded canvas cannot hold all patches
    */
   bool placeRawPatches( const std::vector<size_t>          &order,
@@ -118,6 +124,7 @@ class PCCGSPatchGenerator {
                         size_t                              canvasU0,
                         size_t                              maxRows,
                         bool                                lowDelayEncoding,
+                        size_t                              lodBandAlignment,
                         std::vector<std::array<size_t, 2>> &positions,
                         size_t                             &usedRows ) const;
 
@@ -169,7 +176,8 @@ class PCCGSPatchGenerator {
   size_t                                 mapHeight_{ 0 };
   bool                                   tiled_{ false };
 
-  std::map<uint8_t, std::array<size_t, 4>> lodRegionBBoxes_;  // key=lodMask, value={minU0,minV0,maxU0,maxV0}
+  // key=(tileIndex, lodMask), value={minU0,minV0,maxU0,maxV0} in atlas block units
+  std::map<std::pair<size_t, uint8_t>, std::array<size_t, 4>> lodRegionBBoxes_;
 };
 
 }  // namespace pcc

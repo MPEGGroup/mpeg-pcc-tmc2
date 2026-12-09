@@ -338,18 +338,21 @@ static bool testAutomaticRegionLimit( size_t shCount, bool shouldFit ) {
   asps.setGeometry3dBitdepthMinus1( 17 );
   auto &afps = hls.addAtlasFrameParameterSet( 0 );
   afps.setAtlasSequenceParameterSetId( 0 );
-  std::vector<GSEncoderPatchInformation> patches( 4 );
+  // Each 64x64 tile holds one 32x32 patch per LoD level, so every (tile, LoD) pair has regions.
+  std::vector<GSEncoderPatchInformation> patches( 16 );
   for ( size_t i = 0; i < patches.size(); ++i ) {
-    patches[i].patch.u0_    = ( i % 2 ) * 64;
-    patches[i].patch.v0_    = ( i / 2 ) * 64;
-    patches[i].patch.sizeU_ = 64;
-    patches[i].patch.sizeV_ = 64;
+    const size_t tile       = i / 4;
+    const size_t lodLevel   = i % 4;
+    patches[i].patch.u0_    = ( tile % 2 ) * 64 + ( lodLevel % 2 ) * 32;
+    patches[i].patch.v0_    = ( tile / 2 ) * 64 + ( lodLevel / 2 ) * 32;
+    patches[i].patch.sizeU_ = 32;
+    patches[i].patch.sizeV_ = 32;
     patches[i].patch.setNumberOfRawPoints( 1 );
+    patches[i].patch.setLodMask( static_cast<uint8_t>( 1U << lodLevel ) );
   }
   PCCGSHlsBuilder builder;
   builder.addAtlasFrame( hls, patches, 128, 128, params );
 
-  // Exercise the region count independently of the current tiled-LoD restriction.
   params.lodEnabled_     = true;
   params.lodSplitRatios_ = { 1, 1, 1, 1 };
   try {
@@ -540,6 +543,67 @@ static bool testSpatialAtlasTiling() {
                 "Spatially tiled raw point samples overlap" );
 }
 
+static bool testSpatialLodTiling() {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_                 = true;
+  params.packAttributes_                      = true;
+  params.packGeometry_                        = false;
+  params.occupancyResolution_                 = 1;
+  params.minimumImageWidth_                   = 64;
+  params.minimumImageHeight_                  = 64;
+  params.patchTranspositionFlag_              = true;
+  params.raw3dOffsetBitCountExplicitModeFlag_ = false;
+  params.geometryBitDepth2D_                  = 8;
+  params.maxPackedMapWidth_                   = 64;
+  params.maxPackedMapHeight_                  = 128;
+
+  // LoD 1 and part of LoD 2 share the first tile; the distant LoD 2 region needs a second tile.
+  PCCPointSet3         source;
+  std::vector<uint8_t> lodAssignment;
+  for ( size_t i = 0; i < 4000; ++i ) {
+    const double x = i < 2000 ? double( i % 50 ) : 600.0 + double( i % 10 );
+    source.addPoint( PCCPoint3D( x, double( ( i / 50 ) % 60 ), double( i % 7 ) ) );
+    lodAssignment.push_back( i < 1000 ? 1 : 2 );
+  }
+  PCCAdaptationParameters adaptationParams;
+  PCCGSPatchGenerator     generator;
+  const auto              result = generator.generate( source, lodAssignment, params, adaptationParams );
+  const auto             &bboxes = generator.getLodRegionBBoxes();
+  const auto              key    = []( size_t tile, uint8_t lodMask ) { return std::make_pair( tile, lodMask ); };
+  if ( !check( result.mapWidth == 128 && result.mapHeight == 128 && bboxes.size() == 3 &&
+                   bboxes.count( key( 0, 1 ) ) == 1 && bboxes.count( key( 0, 2 ) ) == 1 &&
+                   bboxes.count( key( 1, 2 ) ) == 1,
+               "Spatial LoD tiling produced unexpected (tile, LoD) regions" ) )
+    return false;
+
+  for ( const auto &patchInfo : result.patches ) {
+    const auto &patch = patchInfo.patch;
+    const auto &bb    = bboxes.at( key( patch.tileIndex_, patch.getLodMask() ) );
+    if ( !check( patch.u0_ >= bb[0] && patch.v0_ >= bb[1] && patch.u0_ + patch.sizeU0_ <= bb[2] &&
+                     patch.v0_ + patch.sizeV0_ <= bb[3],
+                 "A patch lies outside its (tile, LoD) region" ) )
+      return false;
+  }
+  // Region bounds are rounded out to even samples; they must stay within the tile and not overlap.
+  std::vector<std::array<size_t, 4>> evenBoxes;
+  for ( const auto &entry : bboxes ) {
+    const auto  &bb    = entry.second;
+    const size_t tileX = entry.first.first * 64;
+    evenBoxes.push_back( { bb[0] / 2 * 2, bb[1] / 2 * 2, ( bb[2] + 1 ) / 2 * 2, ( bb[3] + 1 ) / 2 * 2 } );
+    const auto &box = evenBoxes.back();
+    if ( !check( box[0] >= tileX && box[2] <= tileX + 64 && box[3] <= 128, "A LoD region crosses its atlas tile" ) )
+      return false;
+  }
+  for ( size_t i = 0; i < evenBoxes.size(); ++i ) {
+    for ( size_t j = i + 1; j < evenBoxes.size(); ++j ) {
+      const auto &a = evenBoxes[i];
+      const auto &b = evenBoxes[j];
+      if ( !check( a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], "LoD regions overlap" ) ) return false;
+    }
+  }
+  return true;
+}
+
 static bool testAutomaticLodOrder() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
@@ -592,7 +656,8 @@ int main() {
   if ( !testCtcGroupsWithGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
        !testAutomaticOversizedRegion() || !testAutomaticRegionLimit( 13, true ) ||
        !testAutomaticRegionLimit( 14, false ) || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
-       !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) || !testSpatialAtlasTiling() )
+       !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) || !testSpatialAtlasTiling() ||
+       !testSpatialLodTiling() )
     return 1;
   return 0;
 }

@@ -763,9 +763,6 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
       top += extent;
     }
     const bool requiresTiling = columnWidths.size() > 1 || rowHeights.size() > 1;
-    if ( requiresTiling && ( params.lodEnabled_ || params.lodSplitRatios_.size() >= 2 ) ) {
-      throw std::invalid_argument( "Automatic atlas tiling is not supported with LoD packing" );
-    }
     if ( requiresTiling && ( mapWidth % tileAlignment != 0 || mapHeight % tileAlignment != 0 ) ) {
       throw std::invalid_argument( "Automatic atlas tiling requires atlas dimensions aligned to 64 samples" );
     }
@@ -824,6 +821,7 @@ void PCCGSHlsBuilder::addAtlasFrame( PCCHighLevelSyntax                     &hls
       auto &tile      = atlasTiles_[patchInfo.patch.tileIndex_];
       tile.usedWidth  = std::max( tile.usedWidth, patchRight - tile.x );
       tile.usedHeight = std::max( tile.usedHeight, patchBottom - tile.y );
+      tile.lodMasks |= patchInfo.patch.getLodMask();
     }
     for ( auto &tile : atlasTiles_ ) {
       if ( !requiresTiling ) {
@@ -952,7 +950,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     const bool   lodSplitActive = params.lodSplitRatios_.size() >= 2;
     const size_t lodCount       = params.lodSplitRatios_.empty() ? 1 : params.lodSplitRatios_.size();
 
-    if ( lodSplitActive && params.implicitPacking_ ) {
+    if ( lodSplitActive && params.implicitPacking_ && !params.automaticPackedMaps_ ) {
       std::cerr << "The combination of LoD and implicit packing is not supported because in general packed regions do "
                    "not have to be of equal size.\n";
       std::exit( -1 );
@@ -961,8 +959,19 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     const auto   tileHasRegions = [this, &params]( size_t tileId ) {
       return !params.automaticPackedMaps_ || atlasTiles_.empty() || atlasTiles_.at( tileId ).usedWidth != 0;
     };
-    size_t occupiedTileCount = 0;
-    for ( size_t tileId = 0; tileId < tileCount; ++tileId ) { occupiedTileCount += tileHasRegions( tileId ) ? 1 : 0; }
+    // Automatic LoD regions are created only for (tile, LoD) pairs that contain patches.
+    const auto tileHasLodRegions = [this, &params, lodSplitActive, &tileHasRegions]( size_t tileId, size_t lodLevel ) {
+      if ( !tileHasRegions( tileId ) ) { return false; }
+      if ( !lodSplitActive || !params.automaticPackedMaps_ || atlasTiles_.empty() ) { return true; }
+      return ( atlasTiles_.at( tileId ).lodMasks & ( 1U << lodLevel ) ) != 0;
+    };
+    const auto lodTileCount = [tileCount, &tileHasLodRegions]( size_t lodLevel ) {
+      size_t count = 0;
+      for ( size_t tileId = 0; tileId < tileCount; ++tileId ) {
+        count += tileHasLodRegions( tileId, lodLevel ) ? 1 : 0;
+      }
+      return count;
+    };
     auto         packedRegionsPerMap = std::vector<size_t>{};
     size_t       regionCount         = 0;
     const auto   countRegion = [&packedRegionsPerMap, &regionCount, &params]( int packedMapIndex,
@@ -982,7 +991,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
 
     if ( params.packGeometry_ ) {
       for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel )
-        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, occupiedTileCount );
+        countRegion( params.automaticPackedMaps_ ? 0 : params.geometryPackedMapIndex_, lodTileCount( lodLevel ) );
     }
     if ( params.packAttributes_ ) {
       for ( uint8_t attrIdx = 0; attrIdx < ai.getAttributeCount(); ++attrIdx ) {
@@ -990,7 +999,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
           const auto mapIdx = params.automaticPackedMaps_ ? 0
                                                           : params.getPackedMapIndexByAttributeTypeId(
                                                                 ai.getAttributeTypeId( attrIdx ), partIdx );
-          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, occupiedTileCount );
+          for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) countRegion( mapIdx, lodTileCount( lodLevel ) );
         }
       }
     }
@@ -1014,7 +1023,7 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
 
     for ( size_t lodLevel = 0; lodLevel < lodCount; ++lodLevel ) {
       for ( size_t tileId = 0; tileId < tileCount; ++tileId ) {
-        if ( !tileHasRegions( tileId ) ) { continue; }
+        if ( !tileHasLodRegions( tileId, lodLevel ) ) { continue; }
         const auto initializeTileRegion = [this, tileId, &params]( PackedRegion &region ) {
           if ( !params.automaticPackedMaps_ || atlasTiles_.empty() ) { return; }
           const auto &tile = atlasTiles_.at( tileId );
@@ -1163,7 +1172,7 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     const size_t     maxWidth           = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
     const size_t     maxHeight          = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
     const size_t     regionCount        = pin.getRegionsCountMinus1() + 1;
-    const bool       useImplicitPacking = params.implicitPacking_ && atlasTiles_.size() <= 1;
+    const bool useImplicitPacking = params.implicitPacking_ && atlasTiles_.size() <= 1 && !pin.getLodEnabledFlag();
     if ( regionCount > 256 || width == 0 || height == 0 || width > 65535 || height > 65535 || width % 2 != 0 ||
          height % 2 != 0 ) {
       throw std::invalid_argument( "Automatic packed maps exceed the supported region or atlas dimensions" );

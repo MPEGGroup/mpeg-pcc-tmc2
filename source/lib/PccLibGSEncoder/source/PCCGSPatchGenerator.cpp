@@ -302,6 +302,11 @@ bool usesAutomaticAtlasTiling( const PCCGSEncoderParameters &params ) {
   return params.automaticPackedMaps_ && ( params.packGeometry_ || params.packAttributes_ );
 }
 
+// Automatic packed regions must start and end on even (4:2:0 chroma) sample positions.
+size_t getLodBandAlignment( const PCCGSEncoderParameters &params ) {
+  return usesAutomaticAtlasTiling( params ) && params.occupancyResolution_ % 2 != 0 ? 2 : 1;
+}
+
 }  // namespace
 
 void PCCGSPatchGenerator::setLocalCoordinates( const PCCPointSet3 &source, GSEncoderPatchInformation &rawPatch ) {
@@ -331,11 +336,18 @@ void PCCGSPatchGenerator::sortRawPatchesForPacking( std::vector<size_t> &order,
   } );
 }
 
+void PCCGSPatchGenerator::groupRawPatchesByLod( std::vector<size_t> &order ) const {
+  std::stable_sort( order.begin(), order.end(), [this]( const size_t lhs, const size_t rhs ) {
+    return patches_[lhs].patch.getLodMask() < patches_[rhs].patch.getLodMask();
+  } );
+}
+
 bool PCCGSPatchGenerator::placeRawPatches( const std::vector<size_t>          &order,
                                            const size_t                        occupancyResolution,
                                            const size_t                        canvasU0,
                                            const size_t                        maxRows,
                                            const bool                          lowDelayEncoding,
+                                           const size_t                        lodBandAlignment,
                                            std::vector<std::array<size_t, 2>> &positions,
                                            size_t                             &usedRows ) const {
   const int         safeguard       = 0;
@@ -357,7 +369,7 @@ bool PCCGSPatchGenerator::placeRawPatches( const std::vector<size_t>          &o
     if ( shape.sizeU0 > canvasU0 || ( maxRows != 0 && shape.sizeV0 > maxRows ) ) { return false; }
 
     if ( rawPointsPatch.getLodMask() != prevLodMask && prevLodMask != std::numeric_limits<uint8_t>::max() ) {
-      maxOccupancyRow = currentRow;
+      maxOccupancyRow = static_cast<int>( ( currentRow + lodBandAlignment - 1 ) / lodBandAlignment * lodBandAlignment );
     }
     prevLodMask = rawPointsPatch.getLodMask();
 
@@ -450,9 +462,9 @@ void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>     
     rawPointsPatch.resize( rawPointsPatch.sizeU_ * rawPointsPatch.sizeV_, infiniteValue );
     rawPointsPatch.occupancy_ = getRawPatchBlockOccupancy( numPoints, oR, shape );
 
-    // Accumulate/expand the atlas bounding box for this LoD mask (used later to fill region coords).
+    // Accumulate/expand the atlas bounding box for this tile and LoD mask (used later to fill region coords).
     if ( rawPointsPatch.getLodMask() != 0 ) {
-      auto &bb = lodRegionBBoxes_[rawPointsPatch.getLodMask()];
+      auto &bb = lodRegionBBoxes_[{ rawPointsPatch.tileIndex_, rawPointsPatch.getLodMask() }];
       if ( bb[2] == 0 && bb[3] == 0 ) {  // first insert: initialise
         bb = { rawPointsPatch.u0_, rawPointsPatch.v0_, rawPointsPatch.u0_ + rawPointsPatch.sizeU0_,
                rawPointsPatch.v0_ + rawPointsPatch.sizeV0_ };
@@ -470,8 +482,6 @@ void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>     
   }
 
   if ( params.patchTranspositionFlag_ ) {
-    bool touchedLodMask[256] = { false };
-
     for ( auto &patchInfo : patches_ ) {
       auto &p = patchInfo.patch;
 
@@ -520,12 +530,10 @@ void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>     
           std::swap( patchInfo.pointsPositionsIn2D[comp][k].x, patchInfo.pointsPositionsIn2D[comp][k].y );
         }
       }
-      if ( p.getLodMask() != 0 ) { touchedLodMask[p.getLodMask()] = true; }
     }
 
-    // LoD bounding box
+    // Every patch is transposed, so every LoD bounding box is transposed too.
     for ( auto &kv : lodRegionBBoxes_ ) {
-      if ( !touchedLodMask[kv.first] ) continue;
       auto &bb = kv.second;
       bb       = { bb[1], bb[0], bb[3], bb[2] };
     }
@@ -538,11 +546,15 @@ void PCCGSPatchGenerator::packRawPatches2DMorton( const PCCPointSet3 &source, co
   const size_t        canvasU0         = params.minimumImageWidth_ / oR;
   std::vector<size_t> order( patches_.size() );
   for ( size_t i = 0; i < order.size(); ++i ) { order[i] = i; }
-  if ( lowDelayEncoding ) { sortRawPatchesForPacking( order, oR, canvasU0 ); }
+  if ( lowDelayEncoding ) {
+    sortRawPatchesForPacking( order, oR, canvasU0 );
+    // Manual LoD layouts keep their previous order; automatic regions need one band per LoD.
+    if ( usesAutomaticAtlasTiling( params ) ) { groupRawPatchesByLod( order ); }
+  }
 
   std::vector<std::array<size_t, 2>> positions;
   size_t                             usedRows = 0;
-  placeRawPatches( order, oR, canvasU0, 0, lowDelayEncoding, positions, usedRows );
+  placeRawPatches( order, oR, canvasU0, 0, lowDelayEncoding, getLodBandAlignment( params ), positions, usedRows );
   const size_t paddedLength = alignUp64( std::max<size_t>( 64, usedRows * oR ) );
   const size_t width        = lowDelayEncoding ? paddedLength : params.minimumImageWidth_;
   const size_t height       = lowDelayEncoding ? params.minimumImageWidth_ : paddedLength;
@@ -657,8 +669,14 @@ void PCCGSPatchGenerator::packRawPatches2DTiled( const PCCPointSet3 &source, con
       }
       tileOrder.clear();
       for ( size_t i = start; i < end; ++i ) { tileOrder.push_back( spatialKeys[i].second ); }
-      if ( lowDelayEncoding ) { sortRawPatchesForPacking( tileOrder, oR, canvasU0 ); }
-      if ( placeRawPatches( tileOrder, oR, canvasU0, canvasV0, lowDelayEncoding, positions, usedRows ) ) { break; }
+      if ( lowDelayEncoding ) {
+        sortRawPatchesForPacking( tileOrder, oR, canvasU0 );
+        groupRawPatchesByLod( tileOrder );
+      }
+      if ( placeRawPatches( tileOrder, oR, canvasU0, canvasV0, lowDelayEncoding, getLodBandAlignment( params ),
+                            positions, usedRows ) ) {
+        break;
+      }
       end -= std::max<size_t>( 1, ( end - start ) / 32 );
     }
     if ( tileOrders.size() == kMaxAtlasTiles ) {

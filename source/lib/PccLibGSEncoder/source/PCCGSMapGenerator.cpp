@@ -349,10 +349,6 @@ void PCCGSMapGenerator::generatePackedMaps( PCCHighLevelSyntax              &hls
                                 vps.getFrameWidth( ATLAS_INDEX )
                           : 0;
       size_t height = 0;
-      if ( params.automaticPackedMaps_ && pin.getLodEnabledFlag() ) {
-        width  = vps.getFrameWidth( ATLAS_INDEX );
-        height = vps.getFrameHeight( ATLAS_INDEX );
-      }
 
       for ( size_t regionIndex = 0; regionIndex <= pin.getRegionsCountMinus1(); ++regionIndex ) {
         auto &region = pin.getRegion( regionIndex );
