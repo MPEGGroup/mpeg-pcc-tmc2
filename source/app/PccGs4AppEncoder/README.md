@@ -55,24 +55,44 @@ packed-map assignments and `packedMapColumnsCount`. Pictures are padded to
 dimensions after configuration. The mode currently requires the HM library
 encoder and rejects temporal packing.
 
-If the atlas dimensions exceed the effective packed-picture limits, automatic
-mode can split the atlas into standard 64-sample-aligned tiles and pack each
-tile's geometry or attribute samples into bounded video pictures. Tile regions
-are explicitly signalled and associated with their atlas tile; this adds no
-bitstream syntax. A generated patch must fit wholly inside one tile. If the
-configured limits or patch layout do not permit such a partition, encoding
-fails with an error instead of splitting a patch or emitting an invalid stream.
-Automatic atlas tiling is not currently supported with LoD packing. LoD
-without tiling continues to use explicit region bounds; LoD with implicit
-packing remains unsupported. The packed video configuration must specify a
-conforming video codec level. GS trace hashes are currently not generated for
-multi-tile atlas frames.
+If the atlas would exceed the effective packed-picture limits, automatic mode
+splits the scene into spatial chunks that become standard atlas tiles. Raw
+patches are ordered spatially (LoD, Morton origin, SH bit-depth delta) and
+grouped into 64-sample-aligned tiles no larger than the packed-picture limits;
+a patch larger than one tile is split into smaller patches. Every patch is
+placed wholly inside its tile, so no patch crosses a tile boundary. Each
+tile's geometry or attribute samples are carried by explicitly signalled
+packed regions associated with that tile; the regions are trimmed to the
+tile's occupied, 64-aligned extent, and empty tiles get no regions. Implicit
+packing is switched to explicit packing whenever tiling is used. Atlases that
+fit the limits keep the previous single-tile layout. This uses existing
+packing-information syntax; packed regions are distributed over as many
+packed maps as needed.
+
+When separately coded geometry would exceed the packed-picture limits,
+automatic mode promotes it to geometry-only packed maps (coded with
+`geometryQP` and `geometryConfig`) and prints a message. With
+`packAttributes=0`, attribute videos are not packed and a warning is printed
+if they exceed the limits.
+
+LoD packing is supported with and without tiling. Within each tile, the
+patches of each LoD level occupy their own band, and one set of packed regions
+is created for every populated (tile, LoD) pair. With an odd
+`occupancyResolution`, LoD bands and region bounds are aligned to even samples
+for 4:2:0 chroma. Manual LoD packing still requires `implicitPacking=0`.
+
+Capacity limits are checked before video coding: at most 256 atlas tiles, 256
+packed regions per atlas (counting every tile, attribute partition and LoD),
+64 packed maps and 65535 samples in each atlas dimension. If the limits or
+patch layout do not permit a valid partition, encoding fails with an error
+instead of emitting an invalid stream. The packed video configuration must
+specify a conforming video codec level. GS trace hashes are currently not
+generated for multi-tile atlas frames.
 
 The HM Main10 packed-video configuration and the lossless configuration used
 by r05 specify HEVC Level 6.2 for the 8192x4096 packed-picture limit. Custom
 packed-video configurations must also specify both `Profile` and `Level`.
-Automatic packing rejects layouts requiring more than 256 packed regions per
-atlas, including regions for every tile, attribute partition and LoD.
+
 
 `packQP` supplies QPs in packed-map order. If there are more maps than QPs, the
 last supplied QP is reused. At least one QP is required. Layout and QPs are
