@@ -97,11 +97,13 @@ PCCGSEncoder::PCCGSEncoder() {}
 PCCGSEncoder::~PCCGSEncoder() {}
 
 int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
-                          const PCCGSEncoderParameters  &params,
+                          const PCCGSEncoderParameters  &requestedParams,
                           const PCCAdaptationParameters &adaptationParams,
                           SampleStreamV3CUnit           &ssvu,
                           std::vector<uint8_t>          &lodAssignment,
                           PCCLogger                     &logger ) {
+  // Per-frame copy: automatic packed maps may promote separately coded geometry into packed maps.
+  PCCGSEncoderParameters params = requestedParams;
   if ( params.automaticPackedMapsCtcQpGroups_ &&
        ( !params.automaticPackedMaps_ || !params.packAttributes_ || params.packQP_.empty() ||
          params.packQP_.size() > 2 ) ) {
@@ -156,6 +158,27 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
   PCCGSPatchResult patchResult;
   try {
     patchResult = patchGenerator_.generate( inputPointCloud, lodAssignment, params, adaptationParams );
+    if ( params.automaticPackedMaps_ && !params.packGeometry_ &&
+         ( patchResult.mapWidth > static_cast<size_t>( params.maxPackedMapWidth_ ) ||
+           patchResult.mapHeight > static_cast<size_t>( params.maxPackedMapHeight_ ) ) ) {
+      std::cout << "Automatic packed maps: the " << patchResult.mapWidth << "x" << patchResult.mapHeight
+                << " geometry atlas exceeds the " << params.maxPackedMapWidth_ << "x" << params.maxPackedMapHeight_
+                << " video limit; geometry is promoted to geometry-only packed maps using geometryQP and "
+                   "geometryConfig."
+                << std::endl;
+      params.packGeometry_ = true;
+      // Without packed attributes the first layout was not tiled.
+      if ( !params.packAttributes_ ) {
+        patchResult = patchGenerator_.generate( inputPointCloud, lodAssignment, params, adaptationParams );
+      }
+    }
+    if ( params.automaticPackedMaps_ && !params.packAttributes_ &&
+         ( patchResult.mapWidth > static_cast<size_t>( params.maxPackedMapWidth_ ) ||
+           patchResult.mapHeight > static_cast<size_t>( params.maxPackedMapHeight_ ) ) ) {
+      std::cout << "Warning: separately coded attribute videos use the " << patchResult.mapWidth << "x"
+                << patchResult.mapHeight << " atlas size, above the " << params.maxPackedMapWidth_ << "x"
+                << params.maxPackedMapHeight_ << " limit; enable packAttributes to bound them." << std::endl;
+    }
   } catch ( const std::invalid_argument &error ) {
     std::cerr << "GS atlas layout error: " << error.what() << std::endl;
     return -1;
