@@ -943,10 +943,18 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
     }
     const size_t tileCount = params.automaticPackedMaps_ && !atlasTiles_.empty() ? atlasTiles_.size() : size_t{ 1 };
     auto         packedRegionsPerMap = std::vector<size_t>{};
-    const auto   countRegion         = [&packedRegionsPerMap]( int packedMapIndex, size_t dimensionPartitionsCount ) {
+    size_t       regionCount         = 0;
+    const auto   countRegion = [&packedRegionsPerMap, &regionCount, &params]( int packedMapIndex,
+                                                                              size_t dimensionPartitionsCount ) {
       if ( packedMapIndex < 0 || packedMapIndex >= std::numeric_limits<uint8_t>::max() ) {
         throw std::invalid_argument( "Packed map index must be in the range 0..254" );
       }
+      if ( params.automaticPackedMaps_ && dimensionPartitionsCount > 256 - regionCount ) {
+        throw std::invalid_argument( "Automatic packing requires at least " +
+                                     std::to_string( regionCount + dimensionPartitionsCount ) +
+                                     " regions; the atlas limit is 256" );
+      }
+      regionCount += dimensionPartitionsCount;
       while ( packedMapIndex >= packedRegionsPerMap.size() ) { packedRegionsPerMap.push_back( 0 ); }
       packedRegionsPerMap[packedMapIndex] += dimensionPartitionsCount;
     };

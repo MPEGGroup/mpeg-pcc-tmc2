@@ -320,6 +320,39 @@ static bool testAutomaticOversizedRegion() {
   return check( false, "Oversized automatic region was accepted" );
 }
 
+static bool testAutomaticRegionLimit( size_t shCount, bool shouldFit ) {
+  PCCGSEncoderParameters params;
+  params.automaticPackedMaps_ = true;
+  params.implicitPacking_     = false;
+  params.maxPackedMapWidth_   = 64;
+  params.maxPackedMapHeight_  = 64;
+  PCCHighLevelSyntax hls;
+  initializeVps( hls, shCount );
+  hls.allocateAtlasHLS( 1 );
+  hls.setAtlasIndex( 0 );
+  auto &asps = hls.addAtlasSequenceParameterSet( 0 );
+  asps.setGeometry2dBitdepthMinus1( 9 );
+  asps.setGeometry3dBitdepthMinus1( 17 );
+  auto &afps = hls.addAtlasFrameParameterSet( 0 );
+  afps.setAtlasSequenceParameterSetId( 0 );
+  std::vector<GSEncoderPatchInformation> patches;
+  PCCGSHlsBuilder builder;
+  builder.addAtlasFrame( hls, patches, 128, 128, params );
+
+  // Exercise the region count independently of the current tiled-LoD restriction.
+  params.lodEnabled_     = true;
+  params.lodSplitRatios_ = { 1, 1, 1, 1 };
+  try {
+    builder.updateVps( hls, 128, 128, params );
+  } catch ( const std::invalid_argument &error ) {
+    return !shouldFit && check( std::string( error.what() ).find( "atlas limit is 256" ) != std::string::npos,
+                                "Region overflow reported an unexpected error" );
+  }
+  if ( !shouldFit ) { return check( false, "Packed region overflow was accepted" ); }
+  auto &pin = hls.getVps().getVpsPackedVideoExtension().getPackingInformation( 0 );
+  return check( pin.getRegionsCountMinus1() + 1 == 256, "The exact packed region limit was rejected" );
+}
+
 static bool testAutomaticGeometryOrder() {
   PCCGSEncoderParameters params;
   params.automaticPackedMaps_ = true;
@@ -488,7 +521,8 @@ int main() {
       return 1;
   }
   if ( !testCtcGroupsWithGeometry() || !testCtcGroupsWithLod() || !testCtcGroupsWithTiles() ||
-       !testAutomaticOversizedRegion() || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
+       !testAutomaticOversizedRegion() || !testAutomaticRegionLimit( 13, true ) ||
+       !testAutomaticRegionLimit( 14, false ) || !testAutomaticGeometryOrder() || !testAutomaticLodOrder() ||
        !testAutomaticAtlasTiling( false ) || !testAutomaticAtlasTiling( true ) )
     return 1;
   return 0;

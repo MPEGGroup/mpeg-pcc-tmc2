@@ -71,6 +71,8 @@ multi-tile atlas frames.
 The HM Main10 packed-video configuration and the lossless configuration used
 by r05 specify HEVC Level 6.2 for the 8192x4096 packed-picture limit. Custom
 packed-video configurations must also specify both `Profile` and `Level`.
+Automatic packing rejects layouts requiring more than 256 packed regions per
+atlas, including regions for every tile, attribute partition and LoD.
 
 `packQP` supplies QPs in packed-map order. If there are more maps than QPs, the
 last supplied QP is reused. At least one QP is required. Layout and QPs are
