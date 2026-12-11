@@ -96,6 +96,19 @@ def overlap(a, b):
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
+def occupied(rect, points, blk, method):
+    # Sequential raw-patch arrangement fills 3 * points samples in raster order; the
+    # rest of the last row is unused and may be used by a later patch.
+    x, y, w, h = rect
+    if method != 0 or blk != 1:
+        return [rect], w * h >= 3 * points
+    rows, rest = divmod(3 * points, w)
+    rects = [(x, y, w, rows)] if rows else []
+    if rest:
+        rects.append((x, y + rows, rest, 1))
+    return rects, rows + (rest > 0) <= h
+
+
 def covered(rect, rects):
     xs = sorted({rect[0], rect[0] + rect[2]} | {v for r in rects for v in (r[0], r[0] + r[2]) if rect[0] < v < rect[0] + rect[2]})
     ys = sorted({rect[1], rect[1] + rect[3]} | {v for r in rects for v in (r[1], r[1] + r[3]) if rect[1] < v < rect[1] + rect[3]})
@@ -120,6 +133,7 @@ def check(stream, parser, max_w, max_h):
     patches = defaultdict(list)
     pvd, cur_pmi, cur_type = [], None, None
     patch_cur = {}
+    method = 0
     for line in trace.stdout.splitlines():
         m = PAYLOAD_RE.match(line)
         if m:
@@ -141,6 +155,8 @@ def check(stream, parser, max_w, max_h):
             v[name] = val
         elif name.startswith("asps_"):
             asps[name] = val
+        elif name == "aaps_vpcc_gs_data_arrangement_method":
+            method = val
         elif name.startswith("afti_"):
             afti.setdefault(name, []).append(val) if idx else afti.__setitem__(name, val)
         elif name == "ath_atlas_frame_parameter_set_id":
@@ -191,9 +207,12 @@ def check(stream, parser, max_w, max_h):
                  (p["rpdu_2d_size_x_minus1"] + 1) * blk, (p["rpdu_2d_size_y_minus1"] + 1) * blk)
             if r[0] + r[2] > tw or r[1] + r[3] > th:
                 errors.append(f"frame {f} tile {t}: patch {r} exceeds tile {tw}x{th}")
-            if any(overlap(r, q) for q in rects):
+            occ, fits = occupied(r, p["rpdu_points_minus1"] + 1, blk, method)
+            if not fits:
+                errors.append(f"frame {f} tile {t}: patch {r} is too small for its points")
+            if any(overlap(o, q) for o in occ for q in rects):
                 errors.append(f"frame {f} tile {t}: patch {r} overlaps another patch")
-            rects.append(r)
+            rects.extend(occ)
             npatch += 1
         explicit = [rg for rg in regions.values() if "top_left_x" in rg]
         if not any(rg["type_id_minus2"] == 1 for rg in explicit):
