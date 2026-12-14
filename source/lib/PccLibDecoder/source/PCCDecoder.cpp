@@ -2393,9 +2393,8 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
 
         // Load dimension reduction parameters (Mode 3 only; Mode 4 uses remapping table)
         if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 0 ) {
-          int totalRetained = 0;
-          for ( int retain : adaptationParams.shNumRetainComponents_ ) { totalRetained += retain; }
-          adaptationParams.shTotalRetainedComponents_ = std::max( 1, totalRetained );
+          adaptationParams.shTotalRetainedComponents_ =
+              static_cast<int>( PCCAdaptation().buildRetainedMap( adaptationParams ).size() );
         }
 
         if ( adaptationParams.enableShDimensionReduction_ && adaptationParams.shExplicitMappingFlag_ == 1 ) {

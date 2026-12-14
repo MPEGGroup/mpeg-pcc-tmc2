@@ -25,6 +25,7 @@ target_include_directories(
 target_link_libraries(test_gs_sh_point_set PRIVATE PccLibDecoder PccLibAdaptation PccLibCommon)
 add_test(NAME gs_sh_point_set COMMAND test_gs_sh_point_set)
 add_test(NAME gs_adaptive_zero_bit COMMAND test_gs_sh_point_set adaptive-zero-bit)
+add_test(NAME gs_sh_reduction_ungrouped COMMAND test_gs_sh_point_set reduction-ungrouped)
 add_test(NAME gs_packed_regions COMMAND test_gs_sh_point_set packed-regions)
 add_test(NAME gs_adaptive_nonuniform_sh COMMAND test_gs_sh_point_set adaptive-nonuniform-sh)
 add_test(NAME gs_conformance_dequantization COMMAND test_gs_sh_point_set conformance-dequantization)

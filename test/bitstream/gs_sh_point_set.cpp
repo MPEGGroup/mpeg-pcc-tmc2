@@ -371,6 +371,74 @@ static bool testInverseShFlags( bool dequantize, bool mapping, bool predict, boo
   return true;
 }
 
+static bool testUngroupedDimensionReduction() {
+  PCCAdaptationParameters params;
+  params.shCoefficientCount_ = 4;
+  params.shTrGrpRow_ = { { 1 }, { 3 } };
+  params.shKltFlag_ = { 1, 0 };
+  params.shNumRetainComponents_ = { 2, 3 };
+  const std::vector<std::pair<int, int>> expected = {
+      { 1, 0 }, { 1, 1 }, { 3, 0 }, { 3, 1 }, { 3, 2 },
+      { 0, 0 }, { 0, 1 }, { 0, 2 }, { 2, 0 }, { 2, 1 }, { 2, 2 } };
+  PCCAdaptation adaptation;
+  if ( !check( adaptation.buildRetainedMap( params ) == expected,
+               "Reduced SH mapping omitted or reordered ungrouped coefficients" ) ) return false;
+  PCCPointSet3 cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 1 );
+  cloud.setSphericalHarmonicsCount( 4 );
+  for ( int i = 0; i < 12; ++i ) cloud.getSphericalHarmonic( 0 )[i / 3][i % 3] = i + 1;
+  adaptation.applyDimensionReductionQuantized( cloud, params );
+  adaptation.removeDimensionReductionQuantized( cloud, params );
+  for ( int i = 0; i < 12; ++i ) {
+    const int value = i == 5 ? 0 : i + 1;
+    if ( !check( cloud.getSphericalHarmonic( 0 )[i / 3][i % 3] == value,
+                 "Reduced SH round trip lost an ungrouped component" ) ) return false;
+  }
+  return true;
+}
+
+static bool testReductionDcRoundTrip( bool explicitMapping ) {
+  PCCPointSetGS input;
+  input.addSphericalHarmonics();
+  input.addRotations();
+  input.addScales();
+  input.resize( 64 );
+  input.setSphericalHarmonicsCount( 16 );
+  for ( size_t p = 0; p < input.getPointCount(); ++p ) {
+    for ( size_t l = 0; l < 16; ++l ) {
+      for ( size_t c = 0; c < 3; ++c ) {
+        input.getSphericalHarmonic( p )[l][c] = static_cast<float>(
+            l == 0 ? 0.2 * ( c + 1 ) + 0.01 * p : 0.2 * std::sin( ( p + 1 ) * ( l + 1 ) * ( c + 1 ) ) );
+      }
+    }
+  }
+  PCCAdaptationParameters params;
+  params.enablePositionQuantization_ = false;
+  params.enableRotationQuantization_ = false;
+  params.enableScaleQuantization_ = false;
+  params.enableAdaptiveShQuantization_ = false;
+  params.gsdTransform2dPresentFlag_ = true;
+  params.dataAdaptiveShTransformEnabled_ = true;
+  params.gsdPcaDcFlag_ = false;
+  params.enableShDimensionReduction_ = true;
+  params.shExplicitMappingFlag_ = explicitMapping;
+  PCCAdaptation adaptation;
+  PCCPointSet3 quantized;
+  PCCPointSetGS reconstructed;
+  if ( !check( adaptation.adapt( input, quantized, params ) &&
+                   adaptation.inverseAdapt( quantized, reconstructed, params ),
+               "SH reduction adaptation round trip failed" ) ) return false;
+  for ( size_t p = 0; p < input.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) {
+      if ( !check( std::fabs( input.getSphericalHarmonic( p )[0][c] -
+                              reconstructed.getSphericalHarmonic( p )[0][c] ) < 0.05,
+                   "SH reduction lost DC values without DC PCA" ) ) return false;
+    }
+  }
+  return true;
+}
+
 static bool testInverseDimensionReduction( bool dequantize ) {
   PCCPointSet3 input;
   input.addSphericalHarmonics();
@@ -713,6 +781,10 @@ int main( int argc, char *argv[] ) {
   if ( argc == 2 && std::string( argv[1] ) == "adaptive-zero-bit" ) {
     return testAdaptiveZeroBitHandling() ? 0 : 1;
   }
+  if ( argc == 2 && std::string( argv[1] ) == "reduction-ungrouped" ) {
+    return testUngroupedDimensionReduction() && testReductionDcRoundTrip( false ) &&
+                   testReductionDcRoundTrip( true ) ? 0 : 1;
+  }
   if ( argc == 2 && std::string( argv[1] ) == "packed-regions" ) {
     return testPackedRegionExpansion() ? 0 : 1;
   }
@@ -736,7 +808,8 @@ int main( int argc, char *argv[] ) {
       for ( bool prediction : { false, true } )
         for ( bool transform : { false, true } )
           if ( !testInverseShFlags( dequant, mapping, prediction, transform ) ) return 1;
-  if ( !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
+  if ( !testUngroupedDimensionReduction() || !testReductionDcRoundTrip( false ) ||
+       !testReductionDcRoundTrip( true ) || !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
        !testInverseKlt( false, false ) || !testInverseKlt( true, false ) || !testInverseKlt( false, true ) ||
        !testForwardKltScaling() || !testDefaultMappingWithoutDequantization() || !testDefaultShTransform() )
     return 1;

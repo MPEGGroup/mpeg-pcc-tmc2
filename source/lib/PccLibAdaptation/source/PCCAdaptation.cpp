@@ -177,7 +177,6 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
       auto &transform = ext.getGs2DTransform();
       params.gsdTransform2dPresentFlag_ = true;
       params.enableShDimensionReduction_ = transform.getDimensionReductionEnableFlag();
-      int totalRetained = 0;
       for ( size_t groupIndex = 0; groupIndex < transform.getTrRowNumGroups(); ++groupIndex ) {
         const size_t groupSize = transform.getRowTrSizeMinus1( groupIndex ) + size_t{ 1 };
         std::vector<int> group( groupSize );
@@ -200,14 +199,15 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
           params.shKltParams_.push_back( klt );
         }
         if ( params.enableShDimensionReduction_ && !params.shExplicitMappingFlag_ ) {
-          const int retain = transform.getNumOfRetainComponentsMinus1( groupIndex ) + 1;
+          const int retain = transform.getKltFlag( groupIndex )
+                                 ? transform.getNumOfRetainComponentsMinus1( groupIndex ) + 1
+                                 : static_cast<int>( 3 * groupSize );
           params.shNumRetainComponents_.push_back( retain );
-          totalRetained += retain;
         }
       }
       for ( size_t coefficient = 0; coefficient < 16; ++coefficient ) { params.shTrTypeCol_.push_back( transform.getTrColType( coefficient ) ); }
       if ( params.enableShDimensionReduction_ && !params.shExplicitMappingFlag_ ) {
-        params.shTotalRetainedComponents_ = std::max( 1, totalRetained );
+        params.shTotalRetainedComponents_ = static_cast<int>( PCCAdaptation().buildRetainedMap( params ).size() );
       }
     }
   }
@@ -865,12 +865,7 @@ bool PCCAdaptation::adapt( const PCCPointSetGS     &inputPointCloud,
     if ( params.shExplicitMappingFlag_ == 1 ) {
       if ( isDimRed ) {
         computeDimensionReductionParams( mergedPointCloud, params );
-        int totalRetained = 0;
-        for ( size_t gi = 0; gi < params.shNumRetainComponents_.size(); ++gi ) {
-          int retain = params.shNumRetainComponents_[gi];
-          totalRetained += retain;
-        }
-        params.shTotalRetainedComponents_ = std::max( 1, std::min( kMaxShComponentCount, totalRetained ) );
+        params.shTotalRetainedComponents_ = static_cast<int>( buildRetainedMap( params ).size() );
       } else {
         params.shTotalRetainedComponents_ = static_cast<int>( mergedPointCloud.getSphericalHarmonicsCount() ) * 3;
       }
@@ -931,10 +926,16 @@ bool PCCAdaptation::adapt( const PCCPointSetGS     &inputPointCloud,
           }
           for ( size_t i = 0; i < shCoefCount * 3; ++i ) { stddev[i] = std::sqrt( stddev[i] / pointCount ); }
 
-          const int        acCount = static_cast<int>( shCoefCount ) * 3 - 3;
-          std::vector<int> acIndices( acCount );
-          for ( int i = 0; i < acCount; ++i ) { acIndices[i] = i + 3; }
-          std::sort( acIndices.begin(), acIndices.begin() + acCount,
+          std::vector<int> acIndices;
+          if ( isDimRed ) {
+            for ( const auto &component : buildRetainedMap( params ) ) {
+              const int index = component.first * 3 + component.second;
+              if ( index >= 3 ) acIndices.push_back( index );
+            }
+          } else {
+            for ( int i = 3; i < static_cast<int>( shCoefCount * 3 ); ++i ) { acIndices.push_back( i ); }
+          }
+          std::sort( acIndices.begin(), acIndices.end(),
                      [&stddev]( int a, int b ) { return stddev[a] > stddev[b]; } );
 
           params.shMappingTable_.fill( 0 );
@@ -949,12 +950,7 @@ bool PCCAdaptation::adapt( const PCCPointSetGS     &inputPointCloud,
     // M3: compute dim_red params (per-group retain counts) on interleaved layout
     if ( isDimRed && params.shExplicitMappingFlag_ == 0 ) {
       computeDimensionReductionParams( mergedPointCloud, params );
-      int totalRetained = 0;
-      for ( size_t gi = 0; gi < params.shNumRetainComponents_.size(); ++gi ) {
-        int retain = params.shNumRetainComponents_[gi];
-        totalRetained += retain;
-      }
-      params.shTotalRetainedComponents_ = std::max( 1, std::min( kMaxShComponentCount, totalRetained ) );
+      params.shTotalRetainedComponents_ = static_cast<int>( buildRetainedMap( params ).size() );
     }
 
     extractSHQuantRegions( mergedPointCloud, params );
@@ -3018,9 +3014,13 @@ void PCCAdaptation::computeDimensionReductionParams( const PCCPointSetGS     &po
 
 std::vector<std::pair<int, int>> PCCAdaptation::buildRetainedMap( const PCCAdaptationParameters &params ) const {
   std::vector<std::pair<int, int>> retainedMap;
+  std::vector<bool> grouped( params.shCoefficientCount_, false );
 
   for ( size_t gi = 0; gi < params.shTrGrpRow_.size(); ++gi ) {
     const auto &groupidx = params.shTrGrpRow_[gi];
+    for ( int coefficient : groupidx ) {
+      if ( coefficient >= 0 && static_cast<size_t>( coefficient ) < grouped.size() ) grouped[coefficient] = true;
+    }
     int         fullSize = groupidx.size() * 3;
 
     if ( params.shKltFlag_[gi] == 1 ) {
@@ -3029,6 +3029,14 @@ std::vector<std::pair<int, int>> PCCAdaptation::buildRetainedMap( const PCCAdapt
       for ( int j = 0; j < numRetained; ++j ) { retainedMap.push_back( { groupidx[j / 3], j % 3 } ); }
     } else {
       for ( int j = 0; j < fullSize; ++j ) { retainedMap.push_back( { groupidx[j / 3], j % 3 } ); }
+    }
+  }
+
+  for ( size_t coefficient = 0; coefficient < grouped.size(); ++coefficient ) {
+    if ( !grouped[coefficient] ) {
+      for ( int channel = 0; channel < 3; ++channel ) {
+        retainedMap.push_back( { static_cast<int>( coefficient ), channel } );
+      }
     }
   }
 
