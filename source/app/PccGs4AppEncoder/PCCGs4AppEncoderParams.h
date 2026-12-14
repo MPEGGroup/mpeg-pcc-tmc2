@@ -216,7 +216,7 @@ bool parseParameters( int                           argc,
      ( "keepZeroShBitGaussians",
       adaptationParams.keepZeroShBitGaussians_,
       adaptationParams.keepZeroShBitGaussians_,
-      "Keep Gaussians that have an adaptive bit depth of 0 (no pruning)" )
+      "Keep Gaussians assigned 0 adaptive SH bits by encoding them with at least one bit" )
     ( "adaptiveBitshifts",
       adaptationParams.adaptiveShBitshifts_,
       adaptationParams.adaptiveShBitshifts_,

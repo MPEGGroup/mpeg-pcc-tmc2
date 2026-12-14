@@ -2094,6 +2094,11 @@ bool PCCAdaptation::dequantizeSphericalHarmonics( const PCCPointSet3            
 
     for ( size_t l = 0; l < params.shCoefficientCount_; ++l ) {
       for ( int ch = 0; ch < 3; ++ch ) {
+        if ( pointBitDepth == 0 &&
+             ( !params.enableShNonUniformQuantization_ || params.shNumRegionsMinus1_[l * 3 + ch] == 0 ) ) {
+          std::cerr << "Error - Cannot dequantize uniform SH values with zero bit depth" << std::endl;
+          return false;
+        }
         if ( params.enableShNonUniformQuantization_ ) {
           int idx = l * 3 + ch;
           int M   = params.shNumRegionsMinus1_[idx];
@@ -4271,6 +4276,16 @@ bool PCCAdaptation::pruneAndGroupAdaptiveQuantization( const PCCPointSetGS     &
   }
 
   for ( auto &gid : groupIds ) { gid = std::max( 0, std::min( gid, static_cast<int>( shBitshifts.size() - 1 ) ) ); }
+
+  if ( params.keepZeroShBitGaussians_ ) {
+    if ( params.shBitDepth_ == 0 ) {
+      std::cerr << "Error - Cannot retain adaptive SH Gaussians with a zero nominal bit depth" << std::endl;
+      return false;
+    }
+    for ( auto &bitshift : shBitshifts ) {
+      bitshift = std::min( bitshift, static_cast<int>( params.shBitDepth_ ) - 1 );
+    }
+  }
 
   // Prune gaussians with 0 SH bits
   std::vector<size_t> keepIndices;

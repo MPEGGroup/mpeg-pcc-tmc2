@@ -199,7 +199,7 @@ struct PCCAdaptationParameters {
   /// Adaptive quantization mode: 0=log, 1=percentile
   uint32_t adaptiveQuantizationMode_ = 1;
 
-  /// Whether to avoid pruning Gaussians for which the adaptive SH bits are set to 0
+  /// Retain Gaussians assigned 0 SH bits, encoding them with at least one SH bit.
   bool keepZeroShBitGaussians_ = false;
 
   /// List of bitshifts for each adaptive quantization group index

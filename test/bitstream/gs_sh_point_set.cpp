@@ -180,6 +180,52 @@ static bool testAdaptiveNonuniformShQuantization( bool adaptive ) {
   return true;
 }
 
+static bool testAdaptiveZeroBitHandling() {
+  const std::string path = "gs_adaptive_zero_scores.txt";
+  {
+    std::ofstream out( path );
+    out << "1\n0\n";
+  }
+  PCCPointSetGS input;
+  input.addSphericalHarmonics();
+  input.resize( 2 );
+  input.setSphericalHarmonicsCount( 1 );
+  for ( size_t p = 0; p < 2; ++p ) {
+    for ( size_t c = 0; c < 3; ++c ) input.getSphericalHarmonic( p )[0][c] = 0.5f;
+  }
+  PCCAdaptationParameters params;
+  params.enableAdaptiveShQuantization_ = true;
+  params.shBitDepth_ = 10;
+  params.importanceScoresPath_ = path;
+  PCCAdaptation adaptation;
+  PCCPointSetGS pruned, kept;
+  bool ok = adaptation.pruneAndGroupAdaptiveQuantization( input, pruned, params, 0 );
+  params.keepZeroShBitGaussians_ = true;
+  ok = ok && adaptation.pruneAndGroupAdaptiveQuantization( input, kept, params, 0 );
+  std::remove( path.c_str() );
+  if ( !check( ok && pruned.getPointCount() == 1 && kept.getPointCount() == 2,
+               "Adaptive SH zero-bit pruning or retention failed" ) ) return false;
+  const auto group = kept.getQuantizationGroupIds()[1];
+  if ( !check( kept.getQuantizationGroupBitDepthDeltas()[group] == 9,
+               "Retained zero-importance Gaussian did not receive one SH bit" ) ) return false;
+  PCCPointSet3 quantized;
+  quantized.addSphericalHarmonics();
+  quantized.resize( 2 );
+  if ( !check( adaptation.quantizeSphericalHarmonics( kept, quantized, params ),
+               "Adaptive SH quantization failed" ) ) return false;
+  quantized.getQuantizationGroupIds() = kept.getQuantizationGroupIds();
+  quantized.getQuantizationGroupBitDepthDeltas() = kept.getQuantizationGroupBitDepthDeltas();
+  PCCPointSetGS decoded;
+  decoded.addSphericalHarmonics();
+  decoded.resize( 2 );
+  if ( !check( adaptation.dequantizeSphericalHarmonics( quantized, decoded, params ) &&
+                   std::isfinite( decoded.getSphericalHarmonic( 1 )[0][0] ),
+               "Retained Gaussian produced a non-finite SH value" ) ) return false;
+  quantized.getQuantizationGroupBitDepthDeltas()[group] = 10;
+  return check( !adaptation.dequantizeSphericalHarmonics( quantized, decoded, params ),
+                "Undefined zero-bit uniform SH dequantization was not rejected" );
+}
+
 static bool testShDequantization() {
   GsDequantization dequant;
   dequant.setShNumLvl( 2 );
@@ -664,6 +710,9 @@ static bool testPackedRegionExpansion() {
 }
 
 int main( int argc, char *argv[] ) {
+  if ( argc == 2 && std::string( argv[1] ) == "adaptive-zero-bit" ) {
+    return testAdaptiveZeroBitHandling() ? 0 : 1;
+  }
   if ( argc == 2 && std::string( argv[1] ) == "packed-regions" ) {
     return testPackedRegionExpansion() ? 0 : 1;
   }
@@ -678,6 +727,7 @@ int main( int argc, char *argv[] ) {
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
        !testAdaptiveNonuniformShQuantization( false ) || !testAdaptiveNonuniformShQuantization( true ) ||
+       !testAdaptiveZeroBitHandling() ||
        !testConformanceDequantizationParameters() || !testPartialPrediction() ||
        !testInverseScalePowerTransformOrder() )
     return 1;
