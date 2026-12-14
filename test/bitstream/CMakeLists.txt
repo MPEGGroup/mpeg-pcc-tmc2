@@ -15,6 +15,27 @@ foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated
 endforeach()
 set_tests_properties(gs_sh_mapping PROPERTIES TIMEOUT 10)
 
+if(USE_HMLIB_VIDEO_CODEC AND HM_VERSION MATCHES "^HM-18\\.0")
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  add_executable(test_hm_sei_init hm_sei_init.cpp)
+  target_include_directories(
+    test_hm_sei_init PRIVATE
+    ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+    ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+    ${CMAKE_SOURCE_DIR}/source/lib/PccLibVideoEncoder/include
+    ${HM_LIB_SOURCE_DIR})
+  target_link_libraries(test_hm_sei_init PRIVATE PccLibVideoEncoder)
+  add_test(
+    NAME hm_sei_init
+    COMMAND test_hm_sei_init ${CMAKE_SOURCE_DIR}/cfg/gs4/hm-main10/gs-main10-geometry.cfg)
+  add_test(
+    NAME hm_unrequested_sei
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/hm_unrequested_sei.py
+            $<TARGET_FILE:PccAppVideoEncoder>
+            ${CMAKE_SOURCE_DIR}/cfg/gs4/hm-main10/gs-main10-geometry.cfg)
+  set_tests_properties(hm_unrequested_sei PROPERTIES TIMEOUT 120)
+endif()
+
 add_executable(test_gs_sh_point_set gs_sh_point_set.cpp)
 target_include_directories(
   test_gs_sh_point_set PRIVATE

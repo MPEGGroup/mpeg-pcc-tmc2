@@ -446,6 +446,15 @@ Void PCCHMLibVideoEncoderImpl<T>::xInitLibCfg() {
   m_cTEncTop.setPCMFilterDisableFlag( m_bPCMFilterDisableFlag );
   m_cTEncTop.setIntraSmoothingDisabledFlag( !m_enableIntraReferenceSmoothing );
   m_cTEncTop.setDecodedPictureHashSEIType( m_decodedPictureHashSEIType );
+#if SEI_ENCODER_CONTROL
+  m_cTEncTop.setCLLSEIEnabled( false );
+  m_cTEncTop.setCLLSEIMaxContentLightLevel( 0 );
+  m_cTEncTop.setCLLSEIMaxPicAvgLightLevel( 0 );
+  m_cTEncTop.setAmbientViewingEnvironmentSEIEnabled( false );
+  m_cTEncTop.setAmbientViewingEnvironmentSEIIlluminance( 100000 );
+  m_cTEncTop.setAmbientViewingEnvironmentSEIAmbientLightX( 15635 );
+  m_cTEncTop.setAmbientViewingEnvironmentSEIAmbientLightY( 16450 );
+#endif
   m_cTEncTop.setRecoveryPointSEIEnabled( m_recoveryPointSEIEnabled );
   m_cTEncTop.setBufferingPeriodSEIEnabled( m_bufferingPeriodSEIEnabled );
   m_cTEncTop.setPictureTimingSEIEnabled( m_pictureTimingSEIEnabled );

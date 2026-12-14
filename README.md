@@ -77,6 +77,10 @@ To skip patch application entirely (e.g. to test against a raw, unmodified HM ch
 
 	cmake -S . -B build/Release -DHM_VERSION=HM-18.0 -DHM_SKIP_PATCH=ON
 
+The in-process HM encoder disables content light level and ambient viewing
+environment SEI messages, which are not exposed as encoder options. Requested
+decoded-picture-hash SEI messages remain enabled.
+
 ### Kvazaar (FFmpeg) video codec
 
 Kvazaar is a 10-bit HEVC encoder that can be used instead of HM for the Gaussian splat (GS4) coding. 
