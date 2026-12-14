@@ -47,6 +47,7 @@ namespace pcc {
 class AtlasAdaptationParameterSetRbsp;
 class AtlasSequenceParameterSetRbsp;
 class AttributeInformation;
+class GsDequantization;
 
 // ==================== Spherical Harmonics Constants ====================
 /// Max number of SH coefficient sets (bands); SH degree 3.
@@ -305,9 +306,14 @@ struct PCCAdaptationParameters {
   /// false = 3-component tangent-space (x/w, y/w, z/w); true = 4-component (w, x, y, z)
   bool rotQuaternionRepresentationType_ = false;
 
-  /// Computed rotation limits (stored during adaptation)
+  /// Computed rotation limits: w,x,y,z for 4 components; x/w,y/w,z/w for 3 components.
   std::array<double, 4> computedRotationMin_ = { 0.0, 0.0, 0.0, 0.0 };
   std::array<double, 4> computedRotationMax_ = { 0.0, 0.0, 0.0, 0.0 };
+
+  // Four-component coded dimensions are x,y,z,w, unlike the internal w,x,y,z ranges.
+  size_t rotationRangeIndex( size_t attributeDimension ) const {
+    return rotQuaternionRepresentationType_ ? ( attributeDimension + 1 ) % 4 : attributeDimension;
+  }
 
   // ==================== Raw patch data arrangement (m76580) ====================
   uint32_t rawPatchDataArrangementMethod_ = 0;
@@ -389,6 +395,7 @@ class PCCAdaptation {
   static PCCAdaptationParameters deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
                                                     AtlasSequenceParameterSetRbsp &asps,
                                                     AttributeInformation &attributeInfo );
+  static void loadRotationDequantizationParameters( GsDequantization &dequant, PCCAdaptationParameters &params );
 
   /**
    * @brief Main adaptation function - converts float point cloud to quantized int point cloud.
@@ -454,6 +461,7 @@ class PCCAdaptation {
   bool quantizePositions( const PCCPointSetGS &input, PCCPointSet3 &output, PCCAdaptationParameters &params );
 
   /// Quantize spherical harmonics (with optional RGB->YUV conversion)
+  /// Values saturate to each point's assigned bit depth, including non-uniform quantization.
   bool quantizeSphericalHarmonics( const PCCPointSetGS &input, PCCPointSet3 &output, PCCAdaptationParameters &params );
 
   /// Quantize opacity values

@@ -33,6 +33,7 @@
 
 #include "PCCGSVideoEncoder.h"
 #include "PCCGSEncoderConstant.h"
+#include "PCCGSPackedMap.h"
 #include "PCCVideoBitstream.h"
 #include "PCCVirtualVideoEncoder.h"
 #include <iostream>
@@ -102,11 +103,37 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     frames.packedReconstructed.resize( mapsCount );
 
     for ( size_t packedMapIndex = 0; packedMapIndex < mapsCount; packedMapIndex++ ) {
+      bool geometryMap = false;
+      if ( params.automaticPackedMaps_ && params.packGeometry_ ) {
+        for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+          const auto &region = pin.getRegion( i );
+          if ( region.getPackedMapIndex() == packedMapIndex && region.getRegionTypeId() == V3C_GVD ) {
+            geometryMap = true;
+          }
+        }
+        if ( geometryMap ) {
+          for ( size_t i = 0; i <= pin.getRegionsCountMinus1(); ++i ) {
+            const auto &region = pin.getRegion( i );
+            if ( region.getPackedMapIndex() == packedMapIndex && region.getRegionTypeId() != V3C_GVD ) {
+              throw std::invalid_argument( "Automatic geometry maps cannot contain attribute regions" );
+            }
+          }
+        }
+      }
+      const auto qp = geometryMap ? params.geometryQP_
+                      : params.automaticPackedMapsCtcQpGroups_
+                          ? getCtcPackedMapQP( packedMapIndex, pin, vps.getAttributeInformation( ATLAS_INDEX ),
+                                               params.packQP_ )
+                          : getPackedVideoQP( packedMapIndex, params );
+      if ( params.automaticPackedMaps_ ) {
+        std::cout << "automatic packed map " << packedMapIndex
+                  << ": QP=" << qp << std::endl;
+      }
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
-                   frames.packedReconstructed[packedMapIndex], getPackedVideoQP( packedMapIndex, params ),
-                   packedBitDepth,
-                   params.packedVideoEncoderConfig_ );
+                   frames.packedReconstructed[packedMapIndex], qp,
+                   geometryMap ? geometryBitDepth : packedBitDepth,
+                   geometryMap ? params.geometryVideoEncoderConfig_ : params.packedVideoEncoderConfig_ );
     }
 
   }
@@ -116,17 +143,19 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     for ( auto &video : frames.packedReconstructed ) { tracePictureVideo( logger, video ); }
   }
 
-  logger.tracePicture( "Geometry\nMapIdx = 0, AuxiliaryVideoFlag = 0\n" );
-  if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) { tracePictureVideo( logger, frames.geometryReconstructed ); }
+  if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) {
+    logger.tracePicture( "Geometry\nMapIdx = 0, AuxiliaryVideoFlag = 0\n" );
+    tracePictureVideo( logger, frames.geometryReconstructed );
+  }
 
-  auto &ai = vps.getAttributeInformation( ATLAS_INDEX );
-  for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
-    const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
-    for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
-      logger.tracePicture( "Attribute\n" );
-      logger.tracePicture( "AttrIdx = %zu, AttrPartIdx = %zu, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
-                           attributeIdx, partitionIdx, ai.getAttributeTypeId( attributeIdx ) );
-      if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
+  if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
+    auto &ai = vps.getAttributeInformation( ATLAS_INDEX );
+    for ( size_t attributeIdx = 0; attributeIdx < ai.getAttributeCount(); ++attributeIdx ) {
+      const size_t partitionCount = ai.getAttributeDimensionPartitionsMinus1( attributeIdx );
+      for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; ++partitionIdx ) {
+        logger.tracePicture( "Attribute\n" );
+        logger.tracePicture( "AttrIdx = %zu, AttrPartIdx = %zu, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
+                             attributeIdx, partitionIdx, ai.getAttributeTypeId( attributeIdx ) );
         tracePictureVideo( logger, frames.attributesReconstructed[attributeIdx][partitionIdx] );
       }
     }
@@ -181,6 +210,11 @@ void PCCGSVideoEncoder::encodeVideo( PCCVideo<uint16_t, 3>        &videoFrames,
   encParams.inputBitDepth_               = bitDepth;
   encParams.internalBitDepth_            = bitDepth;
   encParams.outputBitDepth_              = bitDepth;
+  if ( params.automaticPackedMaps_ && videoType >= VIDEO_PACKED &&
+       videoType < VIDEO_PACKED + MAX_NUM_ATTR_PARTITIONS ) {
+    encParams.maxCodedWidth_  = static_cast<size_t>( params.maxPackedMapWidth_ );
+    encParams.maxCodedHeight_ = static_cast<size_t>( params.maxPackedMapHeight_ );
+  }
   encParams.use444CodecIo_               = false;
   encParams.usePccMotionEstimation_      = false;
   encParams.blockToPatchFile_            = "";
@@ -239,6 +273,8 @@ int32_t PCCGSVideoEncoder::getPackedVideoQP( size_t packedMapIndex, const PCCGSE
   }
   if ( params.packQP_.size() == 1 ) {
     return params.packQP_[0];
+  } else if ( params.automaticPackedMaps_ ) {
+    return params.packQP_[std::min( packedMapIndex, params.packQP_.size() - 1 )];
   } else {
     assert( packedMapIndex < params.packQP_.size() );
     return params.packQP_[packedMapIndex];

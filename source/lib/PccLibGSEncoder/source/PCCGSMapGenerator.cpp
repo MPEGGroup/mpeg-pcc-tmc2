@@ -146,16 +146,18 @@ PCCGSVideoFrames PCCGSMapGenerator::generate( const PCCPointSet3                
           size_t topLeftY = region.getTopLeftY();
 
           if ( region.getTypeIdMinus2() == V3C_GVD - 2 ) {
-            generateGeometryMap( source, patches, frame, params, topLeftX, topLeftY );
+            generateGeometryMap( source, patches, frame, params, topLeftX, topLeftY, region.getUnpackTopLeftX(),
+                                 region.getUnpackTopLeftY(), region.getTileId(), true );
           } else if ( region.getTypeIdMinus2() == V3C_AVD - 2 ) {
             size_t attributeIdx  = region.getAttrIndex();
             size_t partitionIdx  = region.getAttrPartitionIndex();
             auto   attributeType = vps.getAttributeInformation( ATLAS_INDEX ).getAttributeTypeId( attributeIdx );
             size_t channelCount  = vps.getAttributeInformation( ATLAS_INDEX )
-                                       .getAttributePartitionChannelsMinus1( attributeIdx, partitionIdx ) +
-                                   1;
+                                      .getAttributePartitionChannelsMinus1( attributeIdx, partitionIdx ) +
+                                  1;
             generateAttributeMapsForRegion( source, patches, frame, attributeType, channelCount, partitionIdx, topLeftX,
-                                            topLeftY );
+                                            topLeftY, region.getUnpackTopLeftX(), region.getUnpackTopLeftY(),
+                                            region.getTileId(), true );
           }
         }
       }
@@ -185,13 +187,18 @@ void PCCGSMapGenerator::generateGeometryMap( const PCCPointSet3                 
                                              PCCVideoFrame                          &image,
                                              const PCCGSEncoderParameters           &params,
                                              size_t                                  topLeftX,
-                                             size_t                                  topLeftY ) {
+                                             size_t                                  topLeftY,
+                                             size_t                                  sourceLeft,
+                                             size_t                                  sourceTop,
+                                             size_t                                  tileId,
+                                             bool                                    filterByTile ) {
   if ( params.enableGeometryPrediction_ && params.geometryPredictionSegmentVal_ == 0 ) {
     throw std::invalid_argument( "geometryPredictionSegmentVal must be greater than zero" );
   }
   auto &positions = source.getPositions();
 
   for ( const auto &patchInfo : patches ) {
+    if ( filterByTile && patchInfo.patch.tileIndex_ != tileId ) { continue; }
     auto      u1                          = patchInfo.patch.u1_;
     auto      v1                          = patchInfo.patch.v1_;
     auto      d1                          = patchInfo.patch.d1_;
@@ -203,8 +210,8 @@ void PCCGSMapGenerator::generateGeometryMap( const PCCPointSet3                 
 
       // component 0
       {
-        size_t u = patchInfo.pointsPositionsIn2D[0][p].x + topLeftX;
-        size_t v = patchInfo.pointsPositionsIn2D[0][p].y + topLeftY;
+        size_t u = patchInfo.pointsPositionsIn2D[0][p].x - sourceLeft + topLeftX;
+        size_t v = patchInfo.pointsPositionsIn2D[0][p].y - sourceTop + topLeftY;
         assert( u < image.getWidth() && v < image.getHeight() );
         uint16_t val = uint16_t( pos.x() - u1 );
         if ( params.enableGeometryPrediction_ ) {
@@ -220,8 +227,8 @@ void PCCGSMapGenerator::generateGeometryMap( const PCCPointSet3                 
       }
       // component 1
       {
-        size_t u = patchInfo.pointsPositionsIn2D[1][p].x + topLeftX;
-        size_t v = patchInfo.pointsPositionsIn2D[1][p].y + topLeftY;
+        size_t u = patchInfo.pointsPositionsIn2D[1][p].x - sourceLeft + topLeftX;
+        size_t v = patchInfo.pointsPositionsIn2D[1][p].y - sourceTop + topLeftY;
         assert( u < image.getWidth() && v < image.getHeight() );
         uint16_t val = uint16_t( pos.y() - v1 );
         if ( params.enableGeometryPrediction_ ) {
@@ -237,8 +244,8 @@ void PCCGSMapGenerator::generateGeometryMap( const PCCPointSet3                 
       }
       // component 2
       {
-        size_t u = patchInfo.pointsPositionsIn2D[2][p].x + topLeftX;
-        size_t v = patchInfo.pointsPositionsIn2D[2][p].y + topLeftY;
+        size_t u = patchInfo.pointsPositionsIn2D[2][p].x - sourceLeft + topLeftX;
+        size_t v = patchInfo.pointsPositionsIn2D[2][p].y - sourceTop + topLeftY;
         assert( u < image.getWidth() && v < image.getHeight() );
         uint16_t val = uint16_t( pos.z() - d1 );
         if ( params.enableGeometryPrediction_ ) {
@@ -262,15 +269,20 @@ void PCCGSMapGenerator::generateAttributeMap( std::vector<GSEncoderPatchInformat
                                               std::vector<PCCAttribute16bit>         &attribute,
                                               size_t                                  topLeftX,
                                               size_t                                  topLeftY,
-                                              bool                                    isShAttribute ) {
+                                              bool                                    isShAttribute,
+                                              size_t                                  sourceLeft,
+                                              size_t                                  sourceTop,
+                                              size_t                                  tileId,
+                                              bool                                    filterByTile ) {
   for ( const auto &patchInfo : patches ) {
+    if ( filterByTile && patchInfo.patch.tileIndex_ != tileId ) { continue; }
     const uint16_t dcOffset =
         isShAttribute ? getShDcOffset( attributeBitDepth2D_, patchInfo.patch.shBitdepthDelta_ ) : 0;
     for ( size_t p = 0; p < patchInfo.patch.getNumberOfRawPoints(); ++p ) {
       size_t     pointIndex     = patchInfo.pointsIndicesInPatch[p];
       const auto attributeValue = attribute[pointIndex][componentIdx];
-      size_t     u              = patchInfo.pointsPositionsIn2D[componentIdx][p].x + topLeftX;
-      size_t     v              = patchInfo.pointsPositionsIn2D[componentIdx][p].y + topLeftY;
+      size_t     u              = patchInfo.pointsPositionsIn2D[componentIdx][p].x - sourceLeft + topLeftX;
+      size_t     v              = patchInfo.pointsPositionsIn2D[componentIdx][p].y - sourceTop + topLeftY;
 
       assert( u < image.getWidth() && v < image.getHeight() );
       image.setValue( 0, u, v, uint16_t( uint16_t( attributeValue ) + dcOffset ) );
@@ -285,7 +297,11 @@ void PCCGSMapGenerator::generateAttributeMapsForRegion( const PCCPointSet3      
                                                         size_t                                  channelCount,
                                                         size_t                                  partitionIdx,
                                                         size_t                                  topLeftX,
-                                                        size_t                                  topLeftY ) {
+                                                        size_t                                  topLeftY,
+                                                        size_t                                  sourceLeft,
+                                                        size_t                                  sourceTop,
+                                                        size_t                                  tileId,
+                                                        bool                                    filterByTile ) {
   auto attributeValues = getAttributeValuesByType( source, attributeType, partitionIdx );
   if ( attributeValues.empty() ) {
     assert( 0 );
@@ -295,7 +311,7 @@ void PCCGSMapGenerator::generateAttributeMapsForRegion( const PCCPointSet3      
     std::cout << "Generating attribute map for partition index " << partitionIdx << ", channel index " << channelIdx
               << std::endl;
     generateAttributeMap( patches, frame, channelIdx, attributeValues, topLeftX, topLeftY,
-                          attributeType == ATTR_SPHERICAL_HARMONICS );
+                          attributeType == ATTR_SPHERICAL_HARMONICS, sourceLeft, sourceTop, tileId, filterByTile );
   }
 }
 
@@ -326,7 +342,7 @@ void PCCGSMapGenerator::generatePackedMaps( PCCHighLevelSyntax              &hls
     packedVideoFrames.resize( pin.getPackedMapCountMinus1() + 1 );
 
     for ( uint8_t packedMapIndex = 0; packedMapIndex <= pin.getPackedMapCountMinus1(); ++packedMapIndex ) {
-      size_t width  = pin.getLodEnabledFlag()
+      size_t width  = pin.getLodEnabledFlag() && !params.automaticPackedMaps_
                           ? static_cast<size_t>( packedMapIndex < params.packedMapColumnsCount_.size()
                                                      ? params.packedMapColumnsCount_[packedMapIndex]
                                                      : 1 ) *
@@ -347,6 +363,14 @@ void PCCGSMapGenerator::generatePackedMaps( PCCHighLevelSyntax              &hls
       }
       if ( width % 2 == 1 ) { ++width; }
       if ( height % 2 == 1 ) { ++height; }
+      if ( params.automaticPackedMaps_ ) {
+        width  = ( width + 63 ) / 64 * 64;
+        height = ( height + 63 ) / 64 * 64;
+        if ( width > static_cast<size_t>( params.maxPackedMapWidth_ ) ||
+             height > static_cast<size_t>( params.maxPackedMapHeight_ ) ) {
+          throw std::invalid_argument( "Generated packed map exceeds the configured dimensions" );
+        }
+      }
 
       auto &video = packedVideoFrames[packedMapIndex];
       video.resize( 1 );

@@ -63,6 +63,11 @@ PCCConformance::PCCConformance() :
     logFilesCount_( 0 ), logFilesMatchCount_( 0 ), logFileTestsMatch_( true ), levelLimitTestsMatch_( true ) {}
 PCCConformance::~PCCConformance() {}
 
+uint64_t PCCConformance::maxGsBitrateKbps( const std::vector<uint64_t> &frameVideoBytes, uint64_t frameRate ) {
+  const uint64_t bytes = maxOneSecondRate( frameVideoBytes, frameRate );
+  return bytes / 125 + ( bytes % 125 != 0 );
+}
+
 void PCCConformance::check( const PCCConformanceParameters &params,
                             uint8_t                         profileReconstructionIdc,
                             uint64_t                        gsAggregateBitrateKbps,

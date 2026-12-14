@@ -317,6 +317,9 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
   decoder.setParameters( decoderParams );
 
   SampleStreamV3CUnit ssvu;
+#ifdef CONFORMANCE_TRACE
+  std::vector<std::vector<uint64_t>> gsFrameVideoBytes;
+#endif
   size_t              headerSize = pcc::PCCBitstreamReader::read( bitstream, ssvu );
   bitstreamStat.incrHeader( headerSize );
   bool bMoreData = true;
@@ -341,6 +344,9 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
 
     // allocate atlas structure
     context.resizeAtlas( context.getVps().getAtlasCountMinus1() + 1 );
+#ifdef CONFORMANCE_TRACE
+    gsFrameVideoBytes.resize( context.getVps().getAtlasCountMinus1() + 1 );
+#endif
     for ( uint32_t atlId = 0; atlId < context.getVps().getAtlasCountMinus1() + 1; atlId++ ) {
       context.getAtlas( atlId ).allocateVideoFrames( context, 0 );
       // first allocating the structures, frames will be added as the V3C
@@ -369,32 +375,12 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
         normals.clear();
       }
 
+      bool traceGsAdaptation = false;
 #ifdef CONFORMANCE_TRACE
-      if ( conformanceParams.checkConformance_ ) {
-        auto &profile = context.getVps().getProfileTierLevel();
-        conformanceParams.levelIdc_ = profile.getLevelIdc();
-        uint64_t maxGsAggregateBitrateKbps = 0;
-        bool     gsBitrateAvailable = false;
-        if ( profile.getProfileReconstructionIdc() == 3 && reconstructs.getFrameCount() > 0 ) {
-          const uint64_t frames = reconstructs.getFrameCount();
-          const uint64_t frameRate = conformanceParams.fps_;
-          const uint64_t denominator = frames * 1000;
-          uint64_t totalVideoBytes = 0;
-          for ( size_t videoIndex = 0; videoIndex < context.getVideoBitstreamCount(); ++videoIndex ) {
-            totalVideoBytes += context.getVideoBitstream( videoIndex ).size();
-          }
-          if ( totalVideoBytes > 0 && denominator > 0 ) {
-            const uint64_t numerator = totalVideoBytes * 8 * frameRate;
-            maxGsAggregateBitrateKbps = ( numerator + denominator - 1 ) / denominator;
-            gsBitrateAvailable = true;
-          }
-        }
-        conformance.check( conformanceParams, profile.getProfileReconstructionIdc(), maxGsAggregateBitrateKbps,
-                           gsBitrateAvailable, profile.getTierFlag() );
-      }
+      traceGsAdaptation = conformanceParams.checkConformance_ &&
+                          context.getVps().getProfileTierLevel().getProfileReconstructionIdc() == 3;
 #endif
-
-      if ( !decoderParams.reconstructedDataPath_.empty() ) {
+      if ( !decoderParams.reconstructedDataPath_.empty() || traceGsAdaptation ) {
         // TODO
         auto &vps                      = context.getVps();
         auto  profileReconstructionIdc = vps.getProfileTierLevel().getProfileReconstructionIdc();
@@ -406,7 +392,19 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
             pcc::PCCPointSetGS            pointCloudGS;
             const PCCAdaptationParameters adaptationParams = decoder.getAdaptationParams( i );
 
-            adaptation.inverseAdapt( pointCloud, pointCloudGS, adaptationParams );
+            if ( !adaptation.inverseAdapt( pointCloud, pointCloudGS, adaptationParams ) ) {
+              std::cerr << "Inverse adaptation failed for decoder frame " << i << std::endl;
+              return -1;
+            }
+#ifdef CONFORMANCE_TRACE
+            if ( traceGsAdaptation ) {
+              const auto adaptedChecksum = pointCloudGS.computeChecksum( true );
+              logger.traceAdaptFrame( "AtlasFrameIndex = %zu\n MD5 checksum = ", i );
+              for ( auto value : adaptedChecksum ) { logger.traceAdaptFrame( "%02x", value ); }
+              logger.traceAdaptFrame( "\n" );
+            }
+#endif
+            if ( decoderParams.reconstructedDataPath_.empty() ) { continue; }
             std::string fileName( 512, '\0' );
             int len = std::snprintf( &fileName[0], fileName.size(), decoderParams.reconstructedDataPath_.c_str(),
                                      decoderParams.startFrameNumber_ + i );
@@ -423,13 +421,48 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
               reconstructs.write( outputPath, frameNumber, decoderParams.nbThread_ );
             }
           }
-          decoderParams.startFrameNumber_ += reconstructs.getFrameCount();
+          if ( decoderParams.reconstructedDataPath_.empty() ) {
+            frameNumber += reconstructs.getFrameCount();
+          } else {
+            decoderParams.startFrameNumber_ += reconstructs.getFrameCount();
+          }
         } else {
           reconstructs.write( decoderParams.reconstructedDataPath_, frameNumber, decoderParams.nbThread_ );
         }
       } else {
         frameNumber += reconstructs.getFrameCount();
       }
+#ifdef CONFORMANCE_TRACE
+      if ( conformanceParams.checkConformance_ ) {
+        auto &profile = context.getVps().getProfileTierLevel();
+        conformanceParams.levelIdc_ = profile.getLevelIdc();
+        uint64_t maxGsAggregateBitrateKbps = 0;
+        bool     gsBitrateAvailable = false;
+        if ( profile.getProfileReconstructionIdc() == 3 && reconstructs.getFrameCount() > 0 ) {
+          const uint64_t frames = reconstructs.getFrameCount();
+          const uint64_t frameRate = conformanceParams.fps_;
+          // A sub-second stream contributes its actual bytes, not an extrapolated full second.
+          const uint64_t denominator = std::max( frames, frameRate ) * 1000;
+          uint64_t totalVideoBytes = 0;
+          for ( size_t videoIndex = 0; videoIndex < context.getVideoBitstreamCount(); ++videoIndex ) {
+            totalVideoBytes += context.getVideoBitstream( videoIndex ).size();
+          }
+          if ( totalVideoBytes > 0 && denominator > 0 && frameRate > 0 ) {
+            const uint64_t numerator = totalVideoBytes * 8 * frameRate;
+            if ( frames == 1 ) {
+              auto &frameBytes = gsFrameVideoBytes[atlId];
+              frameBytes.push_back( totalVideoBytes );
+              maxGsAggregateBitrateKbps = PCCConformance::maxGsBitrateKbps( frameBytes, frameRate );
+            } else {
+              maxGsAggregateBitrateKbps = ( numerator + denominator - 1 ) / denominator;
+            }
+            gsBitrateAvailable = true;
+          }
+        }
+        conformance.check( conformanceParams, profile.getProfileReconstructionIdc(), maxGsAggregateBitrateKbps,
+                           gsBitrateAvailable, profile.getTierFlag() );
+      }
+#endif
       bMoreData = ( ssvu.getV3CUnitCount() > 0 );
     }
   }
