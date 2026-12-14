@@ -472,6 +472,16 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
     }
   }
 
+  if ( adaptationParams.gsdTransform2dPresentFlag_ ) {
+    uint32_t numShComps = 0;
+    for ( uint32_t i = 0; i < dequant.getShNumLvl(); ++i ) { numShComps += dequant.getShNumChan( i ); }
+    if ( numShComps / 3 == 0 ) {
+      throw std::invalid_argument(
+          "gsdTransform2dPresentFlag requires a nonzero signaled SH coefficient count; "
+          "disable the SH transform or provide SH coefficients with SH quantization enabled" );
+    }
+  }
+
   if ( adaptationParams.enableScaleQuantization_ ) {
     dequant.setScalePresentFlag( true );
     dequant.setScaleMultipleRegionsEnableFlag( adaptationParams.enableScaleNonUniformQuantization_ );

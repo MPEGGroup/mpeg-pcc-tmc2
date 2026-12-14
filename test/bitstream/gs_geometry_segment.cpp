@@ -38,6 +38,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 #define private public
 #include "PCCGSMapGenerator.h"
@@ -103,6 +104,47 @@ static bool testInvalidSize() {
     generator.generateGeometryMap( source, patches, image, params );
     return check( false, "Zero segment size was accepted by map generator" );
   } catch ( const std::invalid_argument & ) {
+  }
+  return true;
+}
+
+static bool testZeroShTransformGuard() {
+  for ( bool quantization : { false, true } ) {
+    PCCHighLevelSyntax hls;
+    hls.allocateAtlasHLS( 1 );
+    PCCGSEncoderParameters params;
+    PCCAdaptationParameters adaptation;
+    adaptation.gsdTransform2dPresentFlag_ = true;
+    adaptation.enableShQuantization_ = quantization;
+    adaptation.shCoefficientCount_ = quantization ? 0 : 1;
+    PCCGSHlsBuilder builder;
+    try {
+      builder.replaceAtlasAapsHls( hls, params, adaptation );
+      return check( false, "SH transform with zero signaled coefficients was accepted" );
+    } catch ( const std::invalid_argument &error ) {
+      if ( !check( std::string( error.what() ).find(
+                       "gsdTransform2dPresentFlag requires a nonzero signaled SH coefficient count" ) != std::string::npos,
+                   "SH transform rejection did not describe the invalid setting" ) )
+        return false;
+    }
+  }
+
+  for ( bool transform : { false, true } ) {
+    PCCHighLevelSyntax hls;
+    hls.allocateAtlasHLS( 1 );
+    PCCGSEncoderParameters params;
+    PCCAdaptationParameters adaptation;
+    adaptation.gsdTransform2dPresentFlag_ = transform;
+    adaptation.enableShQuantization_ = transform;
+    adaptation.shCoefficientCount_ = 1;
+    adaptation.shTrTypeCol_.assign( kMaxShCoefficientCount, 0 );
+    PCCGSHlsBuilder builder;
+    builder.replaceAtlasAapsHls( hls, params, adaptation );
+    auto &ext = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+    if ( !check( ext.getTransform2DPresentFlag() == transform &&
+                     ext.getGsDequantization().getShNumLvl() == ( transform ? 1u : 0u ),
+                 "Valid SH transform or zero-count configuration changed" ) )
+      return false;
   }
   return true;
 }
@@ -259,8 +301,8 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
 
 int main() {
   if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
-       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() || !testKltSignaling() ||
-       !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
+       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
+       !testZeroShTransformGuard() || !testKltSignaling() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
     return 1;
   for ( uint32_t method : { 0u, 1u } ) {
     if ( !testReconstruction( 0, method, 3 ) || !testReconstruction( 1, method, 5 ) ||
