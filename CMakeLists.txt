@@ -38,7 +38,7 @@ option(ENABLE_PAPI_PROFILING "Enable PAPI profiling" FALSE)
 option(BITSTREAM_TRACE "Enable bitstream traces" TRUE)
 option(CODEC_TRACE "Enable encoder and decoder process traces" FALSE)
 option(SEI_TRACE "Enable SEI bitstream traces" FALSE)
-option(CONFORMANCE_TRACE "Enable conformance traces" TRUE)
+option(CONFORMANCE_TRACE "Enable conformance traces" FALSE)
 option(TMC2_BUILD_TESTING "Build TMC2 regression tests" FALSE)
 
 # include the v3c parser for conformance check
