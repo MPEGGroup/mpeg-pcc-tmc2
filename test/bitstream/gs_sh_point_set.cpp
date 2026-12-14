@@ -131,55 +131,6 @@ static bool testAdaptation() {
                 "SH quantization did not preserve the count" );
 }
 
-static bool testAdaptiveNonuniformShQuantization( bool adaptive ) {
-  const float    values[]       = { -100.0f, 0.0f, 100.0f, 1022.0f, 1023.0f, 4096.0f };
-  const uint16_t expected[4][6] = {
-      { 0, 0, 100, 1022, 1023, 1023 }, { 0, 0, 50, 511, 511, 511 }, { 0, 0, 25, 255, 255, 255 }, { 0, 0, 0, 0, 0, 0 } };
-  PCCPointSetGS input;
-  input.addSphericalHarmonics();
-  input.resize( 24 );
-  input.setSphericalHarmonicsCount( 1 );
-  input.getQuantizationGroupIds().resize( 24 );
-  input.getQuantizationGroupBitDepthDeltas() = { 0, 1, 2, 10 };
-  for ( size_t group = 0; group < 4; ++group ) {
-    for ( size_t sample = 0; sample < 6; ++sample ) {
-      const size_t point                     = group * 6 + sample;
-      input.getQuantizationGroupIds()[point] = group;
-      for ( size_t channel = 0; channel < 3; ++channel ) {
-        input.getSphericalHarmonic( point )[0][channel] = values[sample];
-      }
-    }
-  }
-
-  PCCAdaptationParameters params;
-  params.shBitDepth_                     = 10;
-  params.enableAdaptiveShQuantization_   = adaptive;
-  params.enableShNonUniformQuantization_ = true;
-  params.shLimitMin_[0].fill( 0.0 );
-  params.shLimitMax_[0].fill( 1023.0 );
-  params.shNumRegionsMinus1_.assign( 3, 1 );
-  params.shTransitionPoints_.assign( 3, 512 );
-  params.shStepSizes_.assign( 6, 1.0 );
-  PCCPointSet3 quantized;
-  quantized.addSphericalHarmonics();
-  quantized.resize( input.getPointCount() );
-  PCCAdaptation adaptation;
-  if ( !check( adaptation.quantizeSphericalHarmonics( input, quantized, params ),
-               "Nonuniform SH quantization failed" ) )
-    return false;
-  for ( size_t group = 0; group < 4; ++group ) {
-    for ( size_t sample = 0; sample < 6; ++sample ) {
-      for ( size_t channel = 0; channel < 3; ++channel ) {
-        if ( !check( quantized.getSphericalHarmonic( group * 6 + sample )[0][channel] ==
-                         expected[adaptive ? group : 0][sample],
-                     "Nonuniform SH quantization did not saturate to the point bit depth" ) )
-          return false;
-      }
-    }
-  }
-  return true;
-}
-
 static bool testShDequantization() {
   GsDequantization dequant;
   dequant.setShNumLvl( 2 );
@@ -220,40 +171,6 @@ static bool testShDequantization() {
                     decoded.getSphericalHarmonic( 0 )[0][0] == 10.0f &&
                     decoded.getSphericalHarmonic( 0 )[1][2] == 19.0f,
                 "SH dequantization used the wrong channel parameters" );
-}
-
-static bool testConformanceDequantizationParameters() {
-  AtlasAdaptationParameterSetRbsp aaps;
-  AtlasSequenceParameterSetRbsp asps;
-  AttributeInformation attributes;
-  auto &ext = aaps.getAapsVpccGsExtension();
-  ext.setDequantizationPresentFlag( true );
-  ext.setLinearOpacityFlag( true );
-  auto &dequant = ext.getGsDequantization();
-  dequant.setDequantizationType( 0 );
-  dequant.setShPresentFlag( true );
-  dequant.setShNumLvl( 1 );
-  dequant.setShNumChan( 0, 3 );
-  dequant.setShSameMinMaxFlag( false );
-  dequant.setShMultipleRegionsEnableFlag( true );
-  dequant.setShSameNumRegionMius1Flag( false );
-  dequant.setScalePresentFlag( true );
-  dequant.setScaleMultipleRegionsEnableFlag( true );
-  for ( int channel = 0; channel < 3; ++channel ) {
-    dequant.setMinSh( 0, channel, 0 );
-    dequant.setMaxSh( 0, channel, 100 );
-    dequant.setNumQuantRegionsMinus1( 0, channel, 1 );
-    dequant.setQuantRegionTransitionPoint( 0, channel, 0, 10 );
-    dequant.setRegionStepSize( 0, channel, 0, 2.5f );
-    dequant.setScaleNumQuantRegionsMinus1( channel, 1 );
-    dequant.setScaleQuantRegionTransitionPoint( channel, 0, 20 );
-    dequant.setScaleRegionStepSize( channel, 0, 0.5f );
-  }
-  const auto params = PCCAdaptation::deriveParameters( aaps, asps, attributes );
-  return check( params.encodeLinearOpacity_ &&
-                    params.shStepSizes_ == std::vector<double>( { 2.5, -1, 2.5, -1, 2.5, -1 } ) &&
-                    params.scaleStepSizes_ == std::vector<double>( { 0.5, -1, 0.5, -1, 0.5, -1 } ),
-                "Conformance adaptation read unsignalled final-region steps or omitted linear opacity" );
 }
 
 static bool testPartialPrediction() {
@@ -619,67 +536,12 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
   return true;
 }
 
-static bool testPackedRegionExpansion() {
-  PCCDecoder decoder;
-  PCCVideoPacked first;
-  first.resize( 4 );
-  for ( size_t i = 0; i < 4; ++i ) {
-    first.getFrame( i ).resize( 4, 4, YUV420 );
-    first.getFrame( i ).set( static_cast<uint16_t>( 10 + i ) );
-  }
-  PCCVideoPacked second;
-  second.resize( 2 );
-  for ( size_t i = 0; i < 2; ++i ) {
-    second.getFrame( i ).resize( 4, 4, YUV420 );
-    second.getFrame( i ).set( static_cast<uint16_t>( 20 + i ) );
-  }
-  PackedRegion left;
-  left.setWidthMinus1( 3 );
-  left.setHeightMinus1( 3 );
-  left.setConstituentFrameIndex( 1 );
-  PackedRegion right;
-  right.setWidthMinus1( 3 );
-  right.setHeightMinus1( 3 );
-  right.setUnpackTopLeftX( 4 );
-  right.setUnpackTopLeftY( 2 );
-  PCCVideo<uint16_t, 3> output;
-  decoder.unpackRegion( first, output, left, 2, 2 );
-  decoder.unpackRegion( second, output, right, 2, 1 );
-  for ( size_t i = 0; i < 2; ++i ) {
-    auto &frame = output.getFrame( i );
-    if ( !check( frame.getWidth() == 8 && frame.getHeight() == 6 &&
-                     frame.getValue( 0, 0, 0 ) == 11 + i * 2 &&
-                     frame.getValue( 0, 4, 2 ) == 20 + i &&
-                     frame.getValue( 1, 0, 0 ) == 11 + i * 2 &&
-                     frame.getValue( 1, 2, 1 ) == 20 + i &&
-                     frame.getValue( 2, 3, 2 ) == 20 + i,
-                 "Packed-region expansion lost samples or used the wrong constituent frame" ) ) return false;
-  }
-  PCCVideo<uint16_t, 3> fullAtlas;
-  decoder.unpackRegion( first, fullAtlas, left, 1, 2, 12, 10 );
-  return check( fullAtlas.getWidth() == 12 && fullAtlas.getHeight() == 10 &&
-                    fullAtlas.getFrame( 0 ).getValue( 0, 0, 0 ) == 11 &&
-                    fullAtlas.getFrame( 0 ).getValue( 0, 11, 9 ) == 0,
-                "Unpacked region did not allocate and initialize the full atlas" );
-}
-
-int main( int argc, char *argv[] ) {
-  if ( argc == 2 && std::string( argv[1] ) == "packed-regions" ) {
-    return testPackedRegionExpansion() ? 0 : 1;
-  }
-  if ( argc == 2 && std::string( argv[1] ) == "adaptive-nonuniform-sh" ) {
-    return testAdaptiveNonuniformShQuantization( false ) && testAdaptiveNonuniformShQuantization( true ) ? 0 : 1;
-  }
-  if ( argc == 2 && std::string( argv[1] ) == "conformance-dequantization" ) {
-    return testConformanceDequantizationParameters() ? 0 : 1;
-  }
+int main() {
   for ( size_t count : { 1u, 4u, 16u } ) {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
-       !testAdaptiveNonuniformShQuantization( false ) || !testAdaptiveNonuniformShQuantization( true ) ||
-       !testConformanceDequantizationParameters() || !testPartialPrediction() ||
-       !testInverseScalePowerTransformOrder() )
+       !testPartialPrediction() || !testInverseScalePowerTransformOrder() )
     return 1;
   for ( bool dequant : { false, true } )
     for ( bool mapping : { false, true } )

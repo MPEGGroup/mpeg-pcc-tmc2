@@ -70,7 +70,6 @@ COLUMN_ORDER: list[str] = [
     "netto_enc_MaxRSS",  # Maximum resident set size during encoding excluding importance score computation
     "dec_MaxRSS",  # Maximum resident set size during decoding
     "met_MaxRSS",  # Maximum resident set size during metric computation
-    "packed4plus_Byte",  # Total size of PVD units with PackedMapIndex 4 or higher
 ]
 
 TIME_PATTERN = re.compile(r"user_time=(\d+\.\d+) wall_time=.+ max_rss_KB=(\d+)\s*")
@@ -117,7 +116,7 @@ def parse_bitstream_file(path: str) -> dict[str, float]:
                         key = f"{attribute}_Byte"
                 elif v3c_unit_type == "V3C_PVD":
                     assert packed_map is not None
-                    key = f"packed{packed_map}_Byte" if packed_map < 4 else "packed4plus_Byte"
+                    key = f"packed{packed_map}_Byte"
                 else:
                     raise ValueError(f"Unexpected V3C unit type: {v3c_unit_type}")
 

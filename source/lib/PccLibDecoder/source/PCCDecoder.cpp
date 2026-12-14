@@ -315,9 +315,7 @@ bool PCCDecoder::unpackMultipleMapGeometry( DecoderContext &dc, uint32_t mapInde
           auto start = steady_clock::now();
           unpackRegion( dc.packedVideos[region.getPackedMapIndex()], dc.context.getVideoGeometryMultiple( mapIndex ),
                         region, dc.context.size(),
-                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1,
-                        dc.context.getVps().getFrameWidth( dc.atlasIndex ),
-                        dc.context.getVps().getFrameHeight( dc.atlasIndex ) );
+                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1 );
           auto stop         = steady_clock::now();
           auto avg_duration = duration_cast<microseconds>( stop - start ).count();
           std::cout << "Execution time Geometry[" << mapIndex << "] Unpack: " << avg_duration << " microseconds"
@@ -334,6 +332,7 @@ bool PCCDecoder::unpackMultipleMapGeometry( DecoderContext &dc, uint32_t mapInde
           }
 
           geometryPacked = true;
+          if ( !packingInfo.getLodEnabledFlag() ) { break; }
         }
       }
     }
@@ -391,9 +390,7 @@ bool PCCDecoder::unpackSingleMapGeometry( DecoderContext &dc ) {
           auto start = steady_clock::now();
           unpackRegion( dc.packedVideos[region.getPackedMapIndex()], dc.context.getVideoGeometryMultiple( 0 ), region,
                         dc.context.size(),
-                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1,
-                        dc.context.getVps().getFrameWidth( dc.atlasIndex ),
-                        dc.context.getVps().getFrameHeight( dc.atlasIndex ) );
+                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1 );
           auto stop         = steady_clock::now();
           auto avg_duration = duration_cast<microseconds>( stop - start ).count();
           std::cout << "Execution time Geometry Unpack: " << avg_duration << " microseconds" << std::endl;
@@ -408,6 +405,7 @@ bool PCCDecoder::unpackSingleMapGeometry( DecoderContext &dc ) {
           }
 
           geometryPacked = true;
+          if ( !packingInfo.getLodEnabledFlag() ) { break; }
         }
       }
     }
@@ -532,9 +530,7 @@ bool PCCDecoder::unpackMultipleMapAttributePartition( DecoderContext &dc,
           auto start = steady_clock::now();
           unpackRegion( dc.packedVideos[region.getPackedMapIndex()], dc.context.getVideoAttributesMultiple( mapIndex ),
                         region, dc.context.size(),
-                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1,
-                        dc.context.getVps().getFrameWidth( dc.atlasIndex ),
-                        dc.context.getVps().getFrameHeight( dc.atlasIndex ) );
+                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1 );
           auto stop         = steady_clock::now();
           auto avg_duration = duration_cast<microseconds>( stop - start ).count();
           std::cout << "Execution time Attribute [" << mapIndex << "] Unpack: " << avg_duration << " microseconds"
@@ -553,6 +549,7 @@ bool PCCDecoder::unpackMultipleMapAttributePartition( DecoderContext &dc,
           }
 
           attributePacked = true;
+          if ( !packingInfo.getLodEnabledFlag() ) { break; }
         }
       }
     }
@@ -567,7 +564,6 @@ size_t PCCDecoder::decodeMultipleMapAttributePartitionVideo( DecoderContext &dc,
   auto &ai = dc.context.getVps().getAttributeInformation( dc.atlasIndex );
 
   int  attributeBitDepth = ai.getAttribute2dBitdepthMinus1( attrIndex ) + 1;
-  auto attributeTypeId   = ai.getAttributeTypeId( attrIndex );
   auto attributeCodecId =
       getCodedCodecId( dc.context, ai.getAttributeCodecId( attrIndex ), params_.videoDecoderAttributePath_ );
 
@@ -620,9 +616,7 @@ bool PCCDecoder::unpackSingleMapAttributePartition( DecoderContext &dc, int attr
           unpackRegion( dc.packedVideos[region.getPackedMapIndex()],
                         dc.context.getVideoAttributesMultiple( attrIndex, attrPartitionIndex )[0], region,
                         dc.context.size(),
-                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1,
-                        dc.context.getVps().getFrameWidth( dc.atlasIndex ),
-                        dc.context.getVps().getFrameHeight( dc.atlasIndex ) );
+                        packingInfo.getConstituentFrameCountMinus1( region.getPackedMapIndex() ) + 1 );
           auto stop         = steady_clock::now();
           auto avg_duration = duration_cast<microseconds>( stop - start ).count();
           std::cout << "Execution time Attribute Unpack: " << avg_duration << " microseconds" << std::endl;
@@ -639,6 +633,7 @@ bool PCCDecoder::unpackSingleMapAttributePartition( DecoderContext &dc, int attr
           }
 
           attributePacked = true;
+          if ( !packingInfo.getLodEnabledFlag() ) { break; }
         }
       }
     }
@@ -655,8 +650,8 @@ void PCCDecoder::decodeSingleMapAttributePartitionVideo( DecoderContext &dc, int
   auto attributeTypeId = ai.getAttributeTypeId( attrIndex );
 
   TRACE_PICTURE( "Attribute\n" );
-  TRACE_PICTURE( "AttrIdx = %d, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
-                 attrIndex, attrPartitionIndex, attributeTypeId );
+  TRACE_PICTURE( "AttrIdx = 0, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 0\n",
+                 attrPartitionIndex, attributeTypeId );
   std::cout << "*******Video Decoding: Attribute ********" << std::endl;
 
   // Traditional decompression from separate attribute stream
@@ -687,7 +682,6 @@ void PCCDecoder::decodeAuxAttributePartition( DecoderContext &dc, int attrIndex,
        dc.context.getVps().getAuxiliaryVideoPresentFlag( dc.atlasIndex ) ) {
     std::cout << "*******Video Decoding: Aux Attribute ********" << std::endl;
     auto attributeIndex = static_cast<PCCVideoType>( VIDEO_ATTRIBUTE_RAW + attrPartitionIndex );
-    auto attributeTypeId = ai.getAttributeTypeId( attrIndex );
     TRACE_PICTURE( "Attribute\n" );
     TRACE_PICTURE( "AttrIdx = 0, AttrPartIdx = %d, AttrTypeID = %d, MapIdx = 0, AuxiliaryVideoFlag = 1\n",
                    attrPartitionIndex, attributeTypeId );
@@ -1701,11 +1695,6 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
   for ( int j = 0; j < 16; j++ ) TRACE_HLS( "%02x", decMD5[j] );
   TRACE_HLS( "\n" );*/
   afpsApplicationByteString( highLevelAtlasData, asps, afps );
-  if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
-    auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
-    aapsCommonByteString( highLevelAtlasData, aaps );
-    aapsApplicationByteString( highLevelAtlasData, aaps );
-  }
   decMD5 = context.computeMD5( highLevelAtlasData.data(), highLevelAtlasData.size() );
   TRACE_HLS( "HLSMD5 = " );
   for ( int j = 0; j < 16; j++ ) TRACE_HLS( "%02x", decMD5[j] );
@@ -1735,13 +1724,6 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
     numEomPoints += tile.getTotalNumberOfEOMPoints();
     numRawPoints += tile.getTotalNumberOfRawPoints();
   }
-  auto &attributeInfo = vps.getAttributeInformation( 0 );
-  int attributeDimension = attributeInfo.getAttributeCount() > 0 ? attributeInfo.getAttributeDimensionMinus1( 0 ) + 1 : 0;
-  if ( vps.getProfileTierLevel().getProfileReconstructionIdc() == 3 ) {
-    for ( size_t attrIndex = 1; attrIndex < attributeInfo.getAttributeCount(); ++attrIndex ) {
-      attributeDimension = std::max( attributeDimension, int( attributeInfo.getAttributeDimensionMinus1( attrIndex ) ) + 1 );
-    }
-  }
   TRACE_ATLAS( "AtlasFrameIndex = %d\n", frameIndex );
   TRACE_ATLAS(
       "AtlasFrameOrderCntVal = %d,  AtlasFrameWidthMax =  %d, AtlasFrameHeightMax = %d, AtlasID = %d, "
@@ -1749,7 +1731,10 @@ void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
       "AtlasTotalNumProjPatches = %d, AtlasTotalNumRawPatches = %d, AtlasTotalNumEomPatches = %d, ",
       atlasFrameOrderCnt, asps.getFrameWidth(), asps.getFrameHeight(), vps.getAtlasId( 0 ),
       asps.getFrameWidth() * asps.getFrameHeight(), vps.getMapCountMinus1( 0 ) + 1,
-      attributeInfo.getAttributeCount(), attributeDimension,
+      vps.getAttributeInformation( 0 ).getAttributeCount(),
+      vps.getAttributeInformation( 0 ).getAttributeCount() > 0
+          ? vps.getAttributeInformation( 0 ).getAttributeDimensionMinus1( 0 ) + 1
+          : 0,
       afps.getAtlasFrameTileInformationRbsp().getNumTilesInAtlasFrameMinus1() + 1, numProjPatches, numRawPatches,
       numEomPatches );
   std::vector<uint8_t> atlasData;
@@ -2083,9 +2068,7 @@ void PCCDecoder::unpackRegion( const PCCVideoPacked &packedVideo,
                                PCCVideo<T, N>       &outputVideo,
                                const PackedRegion   &region,
                                size_t                frameCount,
-                               size_t                constituentFrameCount,
-                               size_t                minimumWidth,
-                               size_t                minimumHeight ) {
+                               size_t                constituentFrameCount ) {
   size_t srcWidth  = packedVideo.getWidth();
   size_t srcHeight = packedVideo.getHeight();
   size_t dstWidth  = region.getPackedRegionWidth();
@@ -2100,22 +2083,9 @@ void PCCDecoder::unpackRegion( const PCCVideoPacked &packedVideo,
   for ( size_t frameIndex = 0; frameIndex < frameCount; ++frameIndex ) {
     auto &srcFrame = packedVideo.getFrame( frameIndex * constituentFrameCount + region.getConstituentFrameIndex() );
     auto &dstFrame = outputVideo.getFrame( frameIndex );
-    const size_t width = std::max( { dstFrame.getWidth(), srcWidth, minimumWidth, dstLeft + dstWidth } );
-    const size_t height = std::max( { dstFrame.getHeight(), srcHeight, minimumHeight, dstTop + dstHeight } );
-    if ( width != dstFrame.getWidth() || height != dstFrame.getHeight() ) {
-      PCCImage<T, N> expanded;
-      expanded.resize( width, height, PCCCOLORFORMAT::YUV420 );
-      expanded.set( 0 );
-      for ( size_t plane = 0; plane < N; ++plane ) {
-        const size_t scale = plane == 0 ? 1 : 2;
-        for ( size_t v = 0; v < dstFrame.getHeight() / scale; ++v ) {
-          for ( size_t u = 0; u < dstFrame.getWidth() / scale; ++u ) {
-            expanded.setValue( plane, u, v, dstFrame.getValue( plane, u, v ) );
-          }
-        }
-      }
-      dstFrame.swap( expanded );
-    }
+    // Size to the full source dimensions so that patch coordinates from non-selected
+    // LoD regions remain in-bounds until atlas-bbox filtering during splat generation.
+    if ( dstFrame.getWidth() == 0 ) { dstFrame.resize( srcWidth, srcHeight, PCCCOLORFORMAT::YUV420 ); }
 
     // Copy the region from packed video to output video
     for ( size_t plane = 0; plane < 3; ++plane ) {
@@ -2143,14 +2113,10 @@ template void PCCDecoder::unpackRegion<uint8_t, 3>( const PCCVideoPacked &,
                                                     PCCVideo<uint8_t, 3> &,
                                                     const PackedRegion &,
                                                     size_t,
-                                                    size_t,
-                                                    size_t,
                                                     size_t );
 template void PCCDecoder::unpackRegion<uint16_t, 3>( const PCCVideoPacked &,
                                                      PCCVideo<uint16_t, 3> &,
                                                      const PackedRegion &,
-                                                     size_t,
-                                                     size_t,
                                                      size_t,
                                                      size_t );
 
@@ -2308,7 +2274,12 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
           }
 
           if ( adaptationParams.enableRotationQuantization_ ) {
-            PCCAdaptation::loadRotationDequantizationParameters( dequant, adaptationParams );
+            adaptationParams.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
+            int rotDim = adaptationParams.rotQuaternionRepresentationType_ ? 4 : 3;
+            for ( int i = 0; i < rotDim; i++ ) {
+              adaptationParams.computedRotationMin_[i] = dequant.getMinRotation( i );
+              adaptationParams.computedRotationMax_[i] = dequant.getMaxRotation( i );
+            }
           }
 
           // Extract adaptation bit depths from attribute information (ISO/IEC 23090-5 H.13.3)

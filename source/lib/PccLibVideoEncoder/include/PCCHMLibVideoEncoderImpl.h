@@ -87,9 +87,8 @@ class PCCHMLibVideoEncoderImpl : public PCCHMLibVideoEncoderCfg {
   Void encode( PCCVideo<T, 3>    &videoSrc,
                std::string        arguments,
                PCCVideoBitstream &bitstream,
-               PCCVideo<T, 3>    &videoRec,
-               size_t             maxCodedWidth,
-               size_t             maxCodedHeight );
+
+               PCCVideo<T, 3> &videoRec );
   // #if PCC_CF_EXT
   // void setLogger( PCCLogger& logger ) { logger_ = &logger; }
   // #endif

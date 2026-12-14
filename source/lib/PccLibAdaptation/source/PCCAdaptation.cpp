@@ -52,18 +52,6 @@
 
 namespace pcc {
 
-void PCCAdaptation::loadRotationDequantizationParameters( GsDequantization        &dequant,
-                                                         PCCAdaptationParameters &params ) {
-  params.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
-  const size_t rotationDim                = params.rotQuaternionRepresentationType_ ? 4 : 3;
-  for ( size_t axis = 0; axis < rotationDim; ++axis ) {
-    const size_t rangeAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
-    const size_t index     = params.rotationRangeIndex( axis );
-    params.computedRotationMin_[index] = dequant.getMinRotation( rangeAxis );
-    params.computedRotationMax_[index] = dequant.getMaxRotation( rangeAxis );
-  }
-}
-
 PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
                                                          AtlasSequenceParameterSetRbsp &asps,
                                                          AttributeInformation &attributeInfo ) {
@@ -76,7 +64,6 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
     params.enableShQuantization_ = dequant.getShPresentFlag();
     params.enableScaleQuantization_ = dequant.getScalePresentFlag();
     params.enableRotationQuantization_ = dequant.getRotationPresentFlag();
-    params.encodeLinearOpacity_ = ext.getLinearOpacityFlag();
     for ( size_t axis = 0; axis < 3; ++axis ) {
       params.computedPositionMin_[axis] = dequant.getMinPosition( axis );
       params.computedPositionMax_[axis] = dequant.getMaxPosition( axis );
@@ -91,7 +78,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
         for ( size_t region = 0; region < regionCount; ++region ) {
           params.opacityTransitionPoints_.push_back( dequant.getOpacityQuantRegionTransitionPoint( region ) );
         }
-        for ( size_t region = 0; region < regionCount; ++region ) {
+        for ( size_t region = 0; region <= regionCount; ++region ) {
           params.opacityStepSizes_.push_back( dequant.getOpacityRegionStepSize( region ) );
         }
       }
@@ -116,12 +103,11 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
               params.shTransitionPoints_.push_back( dequant.getQuantRegionTransitionPoint(
                   sharedPoint ? 0 : level, sharedPoint ? 0 : channel, region ) );
             }
-            for ( size_t region = 0; region < regionCount; ++region ) {
+            for ( size_t region = 0; region <= regionCount; ++region ) {
               params.shStepSizes_.push_back( dequant.getRegionStepSize(
                   sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
             }
           }
-          params.shStepSizes_.push_back( -1.0 );
         }
       }
     }
@@ -141,15 +127,20 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
           for ( size_t region = 0; region < regionCount; ++region ) {
             params.scaleTransitionPoints_.push_back( dequant.getScaleQuantRegionTransitionPoint( pointAxis, region ) );
           }
-          for ( size_t region = 0; region < regionCount; ++region ) {
+          for ( size_t region = 0; region <= regionCount; ++region ) {
             params.scaleStepSizes_.push_back( dequant.getScaleRegionStepSize( stepAxis, region ) );
           }
-          params.scaleStepSizes_.push_back( -1.0 );
         }
       }
     }
     if ( params.enableRotationQuantization_ ) {
-      loadRotationDequantizationParameters( dequant, params );
+      params.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
+      const size_t rotationDim = params.rotQuaternionRepresentationType_ ? 4 : 3;
+      for ( size_t axis = 0; axis < rotationDim; ++axis ) {
+        const size_t rangeAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
+        params.computedRotationMin_[axis] = dequant.getMinRotation( rangeAxis );
+        params.computedRotationMax_[axis] = dequant.getMaxRotation( rangeAxis );
+      }
     }
     for ( size_t attribute = 0; attribute < attributeInfo.getAttributeCount(); ++attribute ) {
       const uint32_t bitDepth = attributeInfo.getAttribute2dBitdepthMinus1( attribute ) + 1;
@@ -1990,7 +1981,6 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
     if ( params.enableAdaptiveShQuantization_ && !getAdaptiveBitDepth( bitDepth, input, i, pointBitDepth ) ) {
       return false;
     }
-    const uint32_t pointMaxIndex = ( 1u << pointBitDepth ) - 1;
 
     for ( size_t l = 0; l < params.shCoefficientCount_; ++l ) {
       for ( int ch = 0; ch < 3; ++ch ) {
@@ -2011,7 +2001,7 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
             double q_vals    = ( sh[l][ch] - base_real ) / step_vec + prev_idx;
             if ( params.enableAdaptiveShQuantization_ ) { q_vals = q_vals / exp2( bitDepth - pointBitDepth ); }
             q_vals     = std::round( q_vals );
-            qSh[l][ch] = static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( pointMaxIndex ), q_vals ) ) );
+            qSh[l][ch] = static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( max_index ), q_vals ) ) );
           }
         } else {
           double norm = normalizeToUnit( sh[l][ch], params.computedShMin_[l][ch], params.computedShMax_[l][ch] );

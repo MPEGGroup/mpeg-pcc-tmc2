@@ -50,16 +50,6 @@ namespace pcc {
  */
 class PCCGSHlsBuilder {
  public:
-  struct AtlasTile {
-    size_t x;
-    size_t y;
-    size_t width;
-    size_t height;
-    size_t usedWidth;  // 64-aligned extent covered by the tile's patches; 0 for an empty tile
-    size_t usedHeight;
-    uint8_t lodMasks = 0;  // union of the LoD masks of the tile's patches
-  };
-
   PCCGSHlsBuilder()  = default;
   ~PCCGSHlsBuilder() = default;
 
@@ -85,8 +75,6 @@ class PCCGSHlsBuilder {
    */
   void addAtlasFrame( PCCHighLevelSyntax                     &hls,
                       std::vector<GSEncoderPatchInformation> &patches,
-                      size_t                                  mapWidth,
-                      size_t                                  mapHeight,
                       const PCCGSEncoderParameters           &params );
 
   /**
@@ -138,8 +126,7 @@ class PCCGSHlsBuilder {
   uint8_t afpsParameterSetId_ = 0;
   uint8_t aapsParameterSetId_ = 0;
 
-  size_t                 frameIndex_ = 0;
-  std::vector<AtlasTile> atlasTiles_;
+  size_t frameIndex_ = 0;
 
   bool initialized_ = false;
 };

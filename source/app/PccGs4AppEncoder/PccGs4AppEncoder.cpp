@@ -48,7 +48,6 @@
 #include <cmath>
 #include <numeric>
 #include <random>
-#include <stdexcept>
 #include <vector>
 #include <iostream>
 #if defined( ENABLE_TBB )
@@ -343,13 +342,8 @@ int main( int argc, char *argv[] ) {
     }
 
     // Encode adapted (quantized int) point cloud
-    int result;
-    try {
-      result = encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
-    } catch ( const std::invalid_argument &error ) {
-      std::cerr << "Error: " << error.what() << std::endl;
-      return -1;
-    }
+    const int result =
+        encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
     if ( result != 0 ) { return result; }
 
     // write encoded bitstream to file

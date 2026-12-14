@@ -53,7 +53,6 @@ class PCCConformance {
  public:
   PCCConformance();
   ~PCCConformance();
-  static uint64_t maxGsBitrateKbps( const std::vector<uint64_t> &frameVideoBytes, uint64_t frameRate );
   void check( const PCCConformanceParameters &params,
               uint8_t profileReconstructionIdc = 0,
               uint64_t gsAggregateBitrateKbps = 0,

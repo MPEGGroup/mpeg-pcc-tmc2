@@ -95,12 +95,8 @@ class PCCGSMapGenerator {
                             std::vector<GSEncoderPatchInformation> &patches,
                             PCCVideoFrame                          &image,
                             const PCCGSEncoderParameters           &params,
-                            size_t                                  topLeftX     = 0,
-                            size_t                                  topLeftY     = 0,
-                            size_t                                  sourceLeft   = 0,
-                            size_t                                  sourceTop    = 0,
-                            size_t                                  tileId       = 0,
-                            bool                                    filterByTile = false );
+                            size_t                                  topLeftX = 0,
+                            size_t                                  topLeftY = 0 );
 
   /**
    * @brief Generate attribute map for a specific channel
@@ -112,11 +108,7 @@ class PCCGSMapGenerator {
                              std::vector<PCCAttribute16bit>         &attribute,
                              size_t                                  topLeftX      = 0,
                              size_t                                  topLeftY      = 0,
-                             bool                                    isShAttribute = false,
-                             size_t                                  sourceLeft    = 0,
-                             size_t                                  sourceTop     = 0,
-                             size_t                                  tileId        = 0,
-                             bool                                    filterByTile  = false );
+                             bool                                    isShAttribute = false );
 
   /**
    * @brief Generate attribute maps for a region
@@ -128,11 +120,7 @@ class PCCGSMapGenerator {
                                        size_t                                  channelCount,
                                        size_t                                  partitionIdx,
                                        size_t                                  topLeftX,
-                                       size_t                                  topLeftY,
-                                       size_t                                  sourceLeft   = 0,
-                                       size_t                                  sourceTop    = 0,
-                                       size_t                                  tileId       = 0,
-                                       bool                                    filterByTile = false );
+                                       size_t                                  topLeftY );
 
   /**
    * @brief Get attribute values by type from source point cloud

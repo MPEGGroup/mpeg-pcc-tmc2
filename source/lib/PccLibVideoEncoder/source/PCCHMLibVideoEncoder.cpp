@@ -94,7 +94,7 @@ void PCCHMLibVideoEncoder<T>::encode( PCCVideo<T, 3>            &videoSrc,
   std::cout << cmd.str() << std::endl;
 
   PCCHMLibVideoEncoderImpl<T> encoder;
-  encoder.encode( videoSrc, cmd.str(), bitstream, videoRec, params.maxCodedWidth_, params.maxCodedHeight_ );
+  encoder.encode( videoSrc, cmd.str(), bitstream, videoRec );
 }
 
 template class pcc::PCCHMLibVideoEncoder<uint8_t>;

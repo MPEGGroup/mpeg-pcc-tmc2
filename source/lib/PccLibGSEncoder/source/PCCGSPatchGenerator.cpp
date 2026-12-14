@@ -39,9 +39,6 @@
 #include <iostream>
 #include <limits>
 #include <map>
-#include <stdexcept>
-#include <string>
-#include <tuple>
 
 using namespace pcc;
 
@@ -73,7 +70,6 @@ PCCGSPatchResult PCCGSPatchGenerator::generate( const PCCPointSet3            &s
   lodRegionBBoxes_.clear();
   mapWidth_  = 0;
   mapHeight_ = 0;
-  tiled_     = false;
 
   // Generate patches in 3D space
   generate3DPatches( source, lodAssignment, params, adaptationParams );
@@ -85,7 +81,7 @@ PCCGSPatchResult PCCGSPatchGenerator::generate( const PCCPointSet3            &s
   PCCGSPatchResult result;
   result.patches   = std::move( patches_ );
   result.mapWidth  = mapWidth_;
-  if ( !tiled_ ) { mapHeight_ = std::max( mapHeight_, params.minimumImageHeight_ ); }
+  mapHeight_       = std::max( mapHeight_, params.minimumImageHeight_ );
   result.mapHeight = mapHeight_;
   return result;
 }
@@ -153,7 +149,16 @@ void PCCGSPatchGenerator::generate3DPatches( const PCCPointSet3            &sour
   }
 
   // set local coordinate of points of patch after merge
-  for ( auto &rawPatch : patches_ ) { setLocalCoordinates( source, rawPatch ); }
+  for ( auto &rawPatch : patches_ ) {
+    const size_t numRawPointsBBox = rawPatch.patch.getNumberOfRawPoints();
+    rawPatch.patch.resize( 3 * numRawPointsBBox );  // allocation of xyz coord array
+    for ( auto i = 0; i < numRawPointsBBox; ++i ) {
+      const PCCPoint3D rawPoints                  = source[rawPatch.pointsIndicesInPatch[i]];
+      rawPatch.patch.x_[i]                        = static_cast<uint16_t>( rawPoints.x() - rawPatch.patch.u1_ );
+      rawPatch.patch.x_[numRawPointsBBox + i]     = static_cast<uint16_t>( rawPoints.y() - rawPatch.patch.v1_ );
+      rawPatch.patch.x_[2 * numRawPointsBBox + i] = static_cast<uint16_t>( rawPoints.z() - rawPatch.patch.d1_ );
+    }
+  }
 }
 
 void PCCGSPatchGenerator::nnsort( const PCCPointSet3 &source ) {
@@ -246,7 +251,7 @@ void PCCGSPatchGenerator::nnsort( const PCCPointSet3 &source ) {
 }
 
 void PCCGSPatchGenerator::generate2DPatchesMorton( const PCCPointSet3 &source, const PCCGSEncoderParameters &params ) {
-  packRawPatches2DMorton( source, params );
+  packRawPatches2DMorton( params );
 
   if ( params.patchTranspositionFlag_ ) {
     nnsort( source );
@@ -256,215 +261,163 @@ void PCCGSPatchGenerator::generate2DPatchesMorton( const PCCPointSet3 &source, c
   for ( auto &patchInfo : patches_ ) { computePointPositionsIn2DMorton( patchInfo, params ); }
 }
 
-namespace {
+void PCCGSPatchGenerator::packRawPatches2DMorton( const PCCGSEncoderParameters &params ) {
+  bool   lowDelayEncoding = false;
+  size_t safeguard        = 0;
+  size_t width            = params.minimumImageWidth_;
 
-constexpr size_t kAtlasTileAlignment = 64;
-constexpr size_t kMaxAtlasDimension  = 65535;
-constexpr size_t kMaxAtlasTiles      = 256;
-
-struct RawPatchShape {
-  size_t sizeU0;
-  size_t sizeV0;
-};
-
-// Sequential raw-patch layout: 3 samples per point, filled row by row in a strip of canvasU0 blocks.
-RawPatchShape getRawPatchShape( const size_t numPoints, const size_t occupancyResolution, const size_t canvasU0 ) {
-  const size_t blockSamples = occupancyResolution * occupancyResolution;
-  const size_t rawBlocks    = ( numPoints * 3 + blockSamples - 1 ) / blockSamples;
-  const size_t sizeV0       = std::max<size_t>( 1, ( rawBlocks + canvasU0 - 1 ) / canvasU0 );
-  return { ( rawBlocks + sizeV0 - 1 ) / sizeV0, sizeV0 };
-}
-
-std::vector<bool> getRawPatchBlockOccupancy( const size_t        numPoints,
-                                             const size_t        occupancyResolution,
-                                             const RawPatchShape shape ) {
-  std::vector<bool> occupancy( shape.sizeU0 * shape.sizeV0, false );
-  const size_t      sizeU = shape.sizeU0 * occupancyResolution;
-  for ( size_t sample = 0; sample < numPoints * 3; ++sample ) {
-    const size_t u0                   = ( sample % sizeU ) / occupancyResolution;
-    const size_t v0                   = ( sample / sizeU ) / occupancyResolution;
-    occupancy[v0 * shape.sizeU0 + u0] = true;
-  }
-  return occupancy;
-}
-
-size_t alignUp64( const size_t value ) {
-  return ( value + kAtlasTileAlignment - 1 ) / kAtlasTileAlignment * kAtlasTileAlignment;
-}
-
-size_t getAtlasTileLimit( const int maxPackedMapDimension ) {
-  if ( maxPackedMapDimension <= 0 ) { return 0; }
-  return std::min<size_t>( static_cast<size_t>( maxPackedMapDimension ), kMaxAtlasDimension ) / kAtlasTileAlignment *
-         kAtlasTileAlignment;
-}
-
-bool usesAutomaticAtlasTiling( const PCCGSEncoderParameters &params ) {
-  return params.automaticPackedMaps_ && ( params.packGeometry_ || params.packAttributes_ );
-}
-
-// Automatic packed regions must start and end on even (4:2:0 chroma) sample positions.
-size_t getLodBandAlignment( const PCCGSEncoderParameters &params ) {
-  return usesAutomaticAtlasTiling( params ) && params.occupancyResolution_ % 2 != 0 ? 2 : 1;
-}
-
-}  // namespace
-
-void PCCGSPatchGenerator::setLocalCoordinates( const PCCPointSet3 &source, GSEncoderPatchInformation &rawPatch ) {
-  const size_t numRawPointsBBox = rawPatch.patch.getNumberOfRawPoints();
-  rawPatch.patch.resize( 3 * numRawPointsBBox );  // allocation of xyz coord array
-  for ( size_t i = 0; i < numRawPointsBBox; ++i ) {
-    const PCCPoint3D rawPoints                  = source[rawPatch.pointsIndicesInPatch[i]];
-    rawPatch.patch.x_[i]                        = static_cast<uint16_t>( rawPoints.x() - rawPatch.patch.u1_ );
-    rawPatch.patch.x_[numRawPointsBBox + i]     = static_cast<uint16_t>( rawPoints.y() - rawPatch.patch.v1_ );
-    rawPatch.patch.x_[2 * numRawPointsBBox + i] = static_cast<uint16_t>( rawPoints.z() - rawPatch.patch.d1_ );
-  }
-}
-
-void PCCGSPatchGenerator::sortRawPatchesForPacking( std::vector<size_t> &order,
-                                                    const size_t         occupancyResolution,
-                                                    const size_t         canvasU0 ) const {
-  // Adaptive SH groups first, then larger patches (width, height, point count) first.
-  std::stable_sort( order.begin(), order.end(), [&]( const size_t lhsIndex, const size_t rhsIndex ) {
-    const auto &lhs = patches_[lhsIndex].patch;
-    const auto &rhs = patches_[rhsIndex].patch;
-    if ( lhs.shBitdepthDelta_ != rhs.shBitdepthDelta_ ) { return lhs.shBitdepthDelta_ < rhs.shBitdepthDelta_; }
-    const auto lhsShape = getRawPatchShape( lhs.getNumberOfRawPoints(), occupancyResolution, canvasU0 );
-    const auto rhsShape = getRawPatchShape( rhs.getNumberOfRawPoints(), occupancyResolution, canvasU0 );
-    if ( lhsShape.sizeU0 != rhsShape.sizeU0 ) { return lhsShape.sizeU0 > rhsShape.sizeU0; }
-    if ( lhsShape.sizeV0 != rhsShape.sizeV0 ) { return lhsShape.sizeV0 > rhsShape.sizeV0; }
-    return lhs.getNumberOfRawPoints() > rhs.getNumberOfRawPoints();
-  } );
-}
-
-void PCCGSPatchGenerator::groupRawPatchesByLod( std::vector<size_t> &order ) const {
-  std::stable_sort( order.begin(), order.end(), [this]( const size_t lhs, const size_t rhs ) {
-    return patches_[lhs].patch.getLodMask() < patches_[rhs].patch.getLodMask();
-  } );
-}
-
-bool PCCGSPatchGenerator::placeRawPatches( const std::vector<size_t>          &order,
-                                           const size_t                        occupancyResolution,
-                                           const size_t                        canvasU0,
-                                           const size_t                        maxRows,
-                                           const bool                          lowDelayEncoding,
-                                           const size_t                        lodBandAlignment,
-                                           std::vector<std::array<size_t, 2>> &positions,
-                                           size_t                             &usedRows ) const {
-  const int         safeguard       = 0;
-  size_t            occupancySizeV  = maxRows != 0 ? maxRows : 64;
+  size_t            occupancySizeU  = params.minimumImageWidth_ / params.occupancyResolution_;
+  size_t            occupancySizeV  = 64;
   int               maxOccupancyRow = 0;
-  std::vector<bool> occupancyMap( canvasU0 * occupancySizeV, false );
+  size_t            height          = 64;
+  std::vector<bool> occupancyMap( occupancySizeU * occupancySizeV, false );
   std::vector<int>  uStart( occupancySizeV, 0 );
-  positions.assign( order.size(), { 0, 0 } );
-  usedRows = 0;
 
-  // LoD: each distinct LoD mask group starts on a fresh block row, so their bounding boxes are separate bands.
-  uint8_t prevLodMask = std::numeric_limits<uint8_t>::max();
-  int     currentRow  = maxOccupancyRow;
+  if ( params.patchTranspositionFlag_ ) {
+    lowDelayEncoding = true;
+    {
+      const size_t oR = params.occupancyResolution_;
 
-  for ( size_t k = 0; k < order.size(); ++k ) {
-    const auto  &rawPointsPatch = patches_[order[k]].patch;
-    const size_t numPoints      = rawPointsPatch.getNumberOfRawPoints();
-    const auto   shape          = getRawPatchShape( numPoints, occupancyResolution, canvasU0 );
-    if ( shape.sizeU0 > canvasU0 || ( maxRows != 0 && shape.sizeV0 > maxRows ) ) { return false; }
+      struct PatchMetrics {
+        size_t U0;
+        size_t V0;
+        size_t numPoints;
+      };
 
+      auto computeMetrics = [&]( const PCCRawPointsPatch &patch ) {
+        size_t np = patch.getNumberOfRawPoints();
+        size_t u0, v0;
+        size_t rawBlocks   = static_cast<size_t>( ceil( double( np * 3 ) / ( oR * oR ) ) );
+        size_t rawBlocksV0 = static_cast<size_t>( ceil( double( rawBlocks ) / occupancySizeU ) );
+        if ( rawBlocksV0 == 0 ) rawBlocksV0 = 1;
+        u0 = static_cast<size_t>( ceil( double( rawBlocks ) / rawBlocksV0 ) );
+        v0 = rawBlocksV0;
+        return PatchMetrics{ u0, v0, np };
+      };
+
+      auto comparator = [&]( const GSEncoderPatchInformation &a, const GSEncoderPatchInformation &b ) {
+        auto ma = computeMetrics( a.patch );
+        auto mb = computeMetrics( b.patch );
+        if ( ma.U0 != mb.U0 ) return ma.U0 > mb.U0;
+        if ( ma.V0 != mb.V0 ) return ma.V0 > mb.V0;
+        return ma.numPoints > mb.numPoints;
+      };
+
+      std::stable_sort( patches_.begin(), patches_.end(),
+                        [&]( const GSEncoderPatchInformation &a, const GSEncoderPatchInformation &b ) {
+                          return a.patch.shBitdepthDelta_ < b.patch.shBitdepthDelta_;
+                        } );
+      auto it = patches_.begin();
+      while ( it != patches_.end() ) {
+        int  curDelta = it->patch.shBitdepthDelta_;
+        auto groupEnd = it;
+        while ( groupEnd != patches_.end() && groupEnd->patch.shBitdepthDelta_ == curDelta ) { ++groupEnd; }
+        std::stable_sort( it, groupEnd, comparator );
+        it = groupEnd;
+      }
+    }
+  }
+
+  // LoD: LoD row-break tracking: ensures each distinct LoD mask group starts on a
+  //  fresh block row, so their atlas bounding boxes are non-overlapping bands.
+  uint8_t prevLodMask = std::numeric_limits<uint8_t>::max();  // sentinel — no previous patch yet
+  int     currentRow  = static_cast<int>( maxOccupancyRow );  // highest occupied block row so far
+
+  for ( auto &patchInfo : patches_ ) {
+    auto &rawPointsPatch = patchInfo.patch;
+
+    const size_t N  = rawPointsPatch.getNumberOfRawPoints();
+    const size_t oR = params.occupancyResolution_;
+
+    // sequential layout: N*3 pixels in one strip
+    size_t rawBlocks   = static_cast<size_t>( ceil( double( N * 3 ) / ( oR * oR ) ) );
+    size_t rawBlocksV0 = static_cast<size_t>( ceil( double( rawBlocks ) / occupancySizeU ) );
+    if ( rawBlocksV0 == 0 ) rawBlocksV0 = 1;
+    size_t rawBlocksU0 = static_cast<size_t>( ceil( double( rawBlocks ) / rawBlocksV0 ) );
+
+    rawPointsPatch.sizeU0_ = rawBlocksU0;
+    rawPointsPatch.sizeV0_ = rawBlocksV0;
+    rawPointsPatch.sizeU_  = rawBlocksU0 * oR;
+    rawPointsPatch.sizeV_  = rawBlocksV0 * oR;
+
+    // LoD:When the LoD mask changes between consecutive patches, force the packer
+    // to start searching below the current bottom edge of the previous group.
     if ( rawPointsPatch.getLodMask() != prevLodMask && prevLodMask != std::numeric_limits<uint8_t>::max() ) {
-      maxOccupancyRow = static_cast<int>( ( currentRow + lodBandAlignment - 1 ) / lodBandAlignment * lodBandAlignment );
+      maxOccupancyRow = currentRow;  // new search floor = bottom of previous group
     }
     prevLodMask = rawPointsPatch.getLodMask();
 
-    const auto blockOccupancy = getRawPatchBlockOccupancy( numPoints, occupancyResolution, shape );
-    PCCPatch   patch;
-    patch.setSizeU0( shape.sizeU0 );
-    patch.setSizeV0( shape.sizeV0 );
-    patch.setSizeU( shape.sizeU0 * occupancyResolution );
-    patch.setSizeV( shape.sizeV0 * occupancyResolution );
-    patch.allocOccupancy( shape.sizeU0 * shape.sizeV0, false );
-    for ( size_t p0 = 0; p0 < blockOccupancy.size(); ++p0 ) {
-      if ( blockOccupancy[p0] ) { patch.setOccupancy( p0, true ); }
+    PCCPatch patch;
+    patch.setSizeU0( rawPointsPatch.sizeU0_ );
+    patch.setSizeV0( rawPointsPatch.sizeV0_ );
+    patch.setSizeU( rawPointsPatch.sizeU_ );
+    patch.setSizeV( rawPointsPatch.sizeV_ );
+    assert( patch.getSizeU0() <= occupancySizeU );
+    patch.allocOccupancy( rawPointsPatch.sizeU0_ * rawPointsPatch.sizeV0_, false );
+
+    const int16_t infiniteValue = ( std::numeric_limits<int16_t>::max )();
+    rawPointsPatch.resize( rawPointsPatch.sizeU_ * rawPointsPatch.sizeV_, infiniteValue );
+    std::vector<bool> &rawPointsPatchOccupancy = rawPointsPatch.occupancy_;
+    rawPointsPatchOccupancy.resize( rawPointsPatch.sizeU0_ * rawPointsPatch.sizeV0_, false );
+
+    for ( size_t v = 0; v < rawPointsPatch.sizeV_; ++v ) {
+      for ( size_t u = 0; u < rawPointsPatch.sizeU_; ++u ) {
+        // sequential: N*3 pixels in row-major order
+        if ( v * rawPointsPatch.sizeU_ + u < N * 3 ) {
+          const size_t u0             = u / oR;
+          const size_t v0             = v / oR;
+          const size_t p0             = v0 * rawPointsPatch.sizeU0_ + u0;
+          rawPointsPatchOccupancy[p0] = true;
+          patch.setOccupancy( p0, true );
+        }
+      }
     }
 
+    // Place the raw points patch in the atlas
+    int  B_place       = 1;
     bool locationFound = false;
     while ( !locationFound ) {
       patch.setPatchOrientation( PATCH_ORIENTATION_DEFAULT );
-      for ( int v = maxOccupancyRow; v <= ( (int64_t)occupancySizeV - (int64_t)shape.sizeV0 ) && !locationFound; ++v ) {
-        for ( int u = uStart[v]; u <= ( (int64_t)canvasU0 - (int64_t)shape.sizeU0 ) && !locationFound; ++u ) {
+      for ( int v = ( maxOccupancyRow / B_place ) * B_place;
+            v <= ( (int64_t)occupancySizeV - (int64_t)patch.getSizeV0() ) && !locationFound; v += B_place ) {
+        for ( int u = ( uStart[v] / B_place ) * B_place;
+              u <= ( (int64_t)occupancySizeU - (int64_t)patch.getSizeU0() ) && !locationFound; u += B_place ) {
           patch.setU0( u );
           patch.setV0( v );
-          if ( patch.checkFitPatchCanvas( occupancyMap, canvasU0, occupancySizeV, lowDelayEncoding, safeguard ) ) {
+          if ( patch.checkFitPatchCanvas( occupancyMap, occupancySizeU, occupancySizeV, lowDelayEncoding,
+                                          safeguard ) ) {
             locationFound = true;
           }
         }
       }
       if ( !locationFound ) {
-        if ( maxRows != 0 ) { return false; }
         occupancySizeV *= 2;
-        occupancyMap.resize( canvasU0 * occupancySizeV );
+        occupancyMap.resize( occupancySizeU * occupancySizeV );
         uStart.resize( occupancySizeV );
       }
     }
 
-    const size_t patchU0 = patch.getU0();
-    const size_t patchV0 = patch.getV0();
-    for ( size_t v0 = 0; v0 < shape.sizeV0; ++v0 ) {
-      const size_t v = patchV0 + v0;
-      for ( size_t u0 = 0; u0 < shape.sizeU0; ++u0 ) {
-        const size_t u = patchU0 + u0;
+    rawPointsPatch.u0_ = patch.getU0();
+    rawPointsPatch.v0_ = patch.getV0();
+    for ( size_t v0 = 0; v0 < rawPointsPatch.sizeV0_; ++v0 ) {
+      const size_t v = rawPointsPatch.v0_ + v0;
+      for ( size_t u0 = 0; u0 < rawPointsPatch.sizeU0_; ++u0 ) {
+        const size_t u = rawPointsPatch.u0_ + u0;
         if ( lowDelayEncoding ) {
-          occupancyMap[v * canvasU0 + u] = true;
+          occupancyMap[v * occupancySizeU + u] = true;
         } else {
-          occupancyMap[v * canvasU0 + u] = occupancyMap[v * canvasU0 + u] || blockOccupancy[v0 * shape.sizeU0 + u0];
+          occupancyMap[v * occupancySizeU + u] =
+              occupancyMap[v * occupancySizeU + u] || rawPointsPatchOccupancy[v0 * rawPointsPatch.sizeU0_ + u0];
         }
       }
+      height = std::max( height, ( patch.getV0() + patch.getSizeV0() ) * params.occupancyResolution_ );
     }
-    usedRows   = std::max( usedRows, patchV0 + shape.sizeV0 );
-    currentRow = static_cast<int>( std::max( static_cast<size_t>( currentRow ), patchV0 + shape.sizeV0 ) );
 
-    for ( int vv = patchV0; vv < static_cast<int>( patchV0 + shape.sizeV0 ); vv++ ) {
-      for ( int uu = 0; uu < static_cast<int>( patchU0 + shape.sizeU0 ); uu++ ) {
-        if ( !occupancyMap[vv * canvasU0 + uu] ) {
-          uStart[vv] = uu;
-          break;
-        }
-        if ( uu == static_cast<int>( patchU0 + shape.sizeU0 ) - 1 ) {
-          if ( uStart[vv] < uu ) uStart[vv] = uu;
-        }
-      }
-    }
-    positions[k] = { patchU0, patchV0 };
-  }
-  return true;
-}
-
-void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>                &order,
-                                                  const std::vector<std::array<size_t, 2>> &positions,
-                                                  const std::vector<size_t>                &tileIndices,
-                                                  const size_t                              canvasU0,
-                                                  const PCCGSEncoderParameters             &params ) {
-  std::vector<GSEncoderPatchInformation> orderedPatches;
-  orderedPatches.reserve( order.size() );
-  for ( const auto index : order ) { orderedPatches.push_back( std::move( patches_[index] ) ); }
-  patches_ = std::move( orderedPatches );
-
-  const size_t  oR            = params.occupancyResolution_;
-  const int16_t infiniteValue = ( std::numeric_limits<int16_t>::max )();
-  for ( size_t k = 0; k < patches_.size(); ++k ) {
-    auto        &rawPointsPatch = patches_[k].patch;
-    const size_t numPoints      = rawPointsPatch.getNumberOfRawPoints();
-    const auto   shape          = getRawPatchShape( numPoints, oR, canvasU0 );
-    rawPointsPatch.sizeU0_      = shape.sizeU0;
-    rawPointsPatch.sizeV0_      = shape.sizeV0;
-    rawPointsPatch.sizeU_       = shape.sizeU0 * oR;
-    rawPointsPatch.sizeV_       = shape.sizeV0 * oR;
-    rawPointsPatch.u0_          = positions[k][0];
-    rawPointsPatch.v0_          = positions[k][1];
-    rawPointsPatch.tileIndex_   = tileIndices.empty() ? 0 : tileIndices[k];
-    rawPointsPatch.resize( rawPointsPatch.sizeU_ * rawPointsPatch.sizeV_, infiniteValue );
-    rawPointsPatch.occupancy_ = getRawPatchBlockOccupancy( numPoints, oR, shape );
-
-    // Accumulate/expand the atlas bounding box for this tile and LoD mask (used later to fill region coords).
+    // LoD: Track the highest occupied block row across all patches in this LoD group.
+    currentRow = static_cast<int>( std::max( static_cast<size_t>( currentRow ), patch.getV0() + patch.getSizeV0() ) );
+    // Accumulate/expand the atlas bounding box for this LoD mask (used later to fill region coords).
     if ( rawPointsPatch.getLodMask() != 0 ) {
-      auto &bb = lodRegionBBoxes_[{ rawPointsPatch.tileIndex_, rawPointsPatch.getLodMask() }];
+      auto &bb = lodRegionBBoxes_[rawPointsPatch.getLodMask()];
       if ( bb[2] == 0 && bb[3] == 0 ) {  // first insert: initialise
         bb = { rawPointsPatch.u0_, rawPointsPatch.v0_, rawPointsPatch.u0_ + rawPointsPatch.sizeU0_,
                rawPointsPatch.v0_ + rawPointsPatch.sizeV0_ };
@@ -476,12 +429,27 @@ void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>     
       }
     }
 
+    // Update uStart
+    for ( int vv = patch.getV0(); vv < ( patch.getV0() + patch.getSizeV0() ); vv++ ) {
+      for ( int uu = 0; uu < ( patch.getU0() + patch.getSizeU0() ); uu++ ) {
+        if ( !occupancyMap[vv * occupancySizeU + uu] ) {
+          uStart[vv] = uu;
+          break;
+        }
+        if ( uu == ( patch.getU0() + patch.getSizeU0() ) - 1 ) {
+          if ( uStart[vv] < uu ) uStart[vv] = uu;
+        }
+      }
+    }
+
     printf( "packRawPointsPatch M: posU0V0 %zu,%zu sizeU0V0(%zux%zu) #ofpixels %zu\n", rawPointsPatch.u0_,
             rawPointsPatch.v0_, rawPointsPatch.sizeU0_, rawPointsPatch.sizeV0_,
             rawPointsPatch.getNumberOfRawPoints() * 3 );
   }
-
   if ( params.patchTranspositionFlag_ ) {
+    bool          touchedLodMask[256] = { false };
+    const int16_t infiniteValue       = ( std::numeric_limits<int16_t>::max )();
+
     for ( auto &patchInfo : patches_ ) {
       auto &p = patchInfo.patch;
 
@@ -530,203 +498,22 @@ void PCCGSPatchGenerator::finalizeRawPatchLayout( const std::vector<size_t>     
           std::swap( patchInfo.pointsPositionsIn2D[comp][k].x, patchInfo.pointsPositionsIn2D[comp][k].y );
         }
       }
+      if ( p.getLodMask() != 0 ) { touchedLodMask[p.getLodMask()] = true; }
     }
 
-    // Every patch is transposed, so every LoD bounding box is transposed too.
+    // LoD bounding box
     for ( auto &kv : lodRegionBBoxes_ ) {
+      if ( !touchedLodMask[kv.first] ) continue;
       auto &bb = kv.second;
       bb       = { bb[1], bb[0], bb[3], bb[2] };
     }
-  }
-}
 
-void PCCGSPatchGenerator::packRawPatches2DMorton( const PCCPointSet3 &source, const PCCGSEncoderParameters &params ) {
-  const size_t        oR               = params.occupancyResolution_;
-  const bool          lowDelayEncoding = params.patchTranspositionFlag_;
-  const size_t        canvasU0         = params.minimumImageWidth_ / oR;
-  std::vector<size_t> order( patches_.size() );
-  for ( size_t i = 0; i < order.size(); ++i ) { order[i] = i; }
-  if ( lowDelayEncoding ) {
-    sortRawPatchesForPacking( order, oR, canvasU0 );
-    // LoD regions are bounding boxes, so each LoD needs its own band; this is a no-op without LoD.
-    groupRawPatchesByLod( order );
-  }
-
-  std::vector<std::array<size_t, 2>> positions;
-  size_t                             usedRows = 0;
-  placeRawPatches( order, oR, canvasU0, 0, lowDelayEncoding, getLodBandAlignment( params ), positions, usedRows );
-  const size_t paddedLength = alignUp64( std::max<size_t>( 64, usedRows * oR ) );
-  const size_t width        = lowDelayEncoding ? paddedLength : params.minimumImageWidth_;
-  const size_t height       = lowDelayEncoding ? params.minimumImageWidth_ : paddedLength;
-
-  if ( usesAutomaticAtlasTiling( params ) ) {
-    const size_t tileWidth  = getAtlasTileLimit( params.maxPackedMapWidth_ );
-    const size_t tileHeight = getAtlasTileLimit( params.maxPackedMapHeight_ );
-    if ( width > tileWidth || std::max( height, params.minimumImageHeight_ ) > tileHeight ) {
-      packRawPatches2DTiled( source, params );
-      return;
-    }
-  }
-
-  finalizeRawPatchLayout( order, positions, {}, canvasU0, params );
-  mapWidth_  = width;
-  mapHeight_ = height;
-}
-
-void PCCGSPatchGenerator::splitOversizedPatches( const PCCPointSet3 &source, const size_t maxPoints ) {
-  std::vector<GSEncoderPatchInformation> splitPatches;
-  splitPatches.reserve( patches_.size() );
-  for ( auto &patchInfo : patches_ ) {
-    const size_t numPoints = patchInfo.patch.getNumberOfRawPoints();
-    if ( numPoints <= maxPoints ) {
-      splitPatches.push_back( std::move( patchInfo ) );
-      continue;
-    }
-    // Morton order keeps each child spatially compact; the source index breaks ties between coincident points.
-    std::vector<std::pair<uint64_t, size_t>> orderedPoints( numPoints );
-    for ( size_t i = 0; i < numPoints; ++i ) {
-      const size_t pointIndex = patchInfo.pointsIndicesInPatch[i];
-      orderedPoints[i]        = { mortonAddr( source[pointIndex], 0 ), pointIndex };
-    }
-    std::sort( orderedPoints.begin(), orderedPoints.end() );
-    std::vector<size_t>().swap( patchInfo.pointsIndicesInPatch );
-    patchInfo.patch.resize( 0 );
-
-    const size_t parts  = ( numPoints + maxPoints - 1 ) / maxPoints;
-    size_t       offset = 0;
-    for ( size_t part = 0; part < parts; ++part ) {
-      const size_t              count = numPoints / parts + ( part < numPoints % parts ? 1 : 0 );
-      GSEncoderPatchInformation child;
-      child.patch = patchInfo.patch;
-      child.patch.setNumberOfRawPoints( count );
-      child.pointsIndicesInPatch.reserve( count );
-      for ( size_t i = offset; i < offset + count; ++i ) {
-        child.pointsIndicesInPatch.push_back( orderedPoints[i].second );
-      }
-      setLocalCoordinates( source, child );
-      splitPatches.push_back( std::move( child ) );
-      offset += count;
-    }
-  }
-  patches_ = std::move( splitPatches );
-}
-
-void PCCGSPatchGenerator::packRawPatches2DTiled( const PCCPointSet3 &source, const PCCGSEncoderParameters &params ) {
-  const size_t oR               = params.occupancyResolution_;
-  const bool   lowDelayEncoding = params.patchTranspositionFlag_;
-  const size_t tileWidth        = getAtlasTileLimit( params.maxPackedMapWidth_ );
-  const size_t tileHeight       = getAtlasTileLimit( params.maxPackedMapHeight_ );
-  if ( tileWidth == 0 || tileHeight == 0 ) {
-    throw std::invalid_argument( "Automatic atlas tiling requires limits of at least 64 samples" );
-  }
-  // With transposition, the packing strip runs along the atlas height and grows along the atlas width.
-  const size_t packedU = lowDelayEncoding ? tileHeight : tileWidth;
-  const size_t packedV = lowDelayEncoding ? tileWidth : tileHeight;
-  if ( oR == 0 || packedU % oR != 0 || packedV % oR != 0 ) {
-    throw std::invalid_argument( "The occupancy resolution must divide the 64-aligned atlas tile dimensions" );
-  }
-  const size_t canvasU0   = packedU / oR;
-  const size_t canvasV0   = packedV / oR;
-  const size_t tileBlocks = canvasU0 * canvasV0;
-  const size_t maxPoints  = tileBlocks * oR * oR / 3;
-  if ( maxPoints == 0 ) { throw std::invalid_argument( "An automatic atlas tile cannot hold one raw point" ); }
-
-  const size_t initialPatchCount = patches_.size();
-  splitOversizedPatches( source, maxPoints );
-
-  // Spatial order of the raw-patch origins defines which 3D region each atlas tile covers.
-  std::vector<std::pair<std::tuple<uint8_t, uint64_t, uint8_t>, size_t>> spatialKeys( patches_.size() );
-  for ( size_t i = 0; i < patches_.size(); ++i ) {
-    const auto &patch = patches_[i].patch;
-    spatialKeys[i]    = { { patch.getLodMask(),
-                            mortonAddr( static_cast<int32_t>( patch.u1_ ), static_cast<int32_t>( patch.v1_ ),
-                                        static_cast<int32_t>( patch.d1_ ) ),
-                            patch.shBitdepthDelta_ },
-                          i };
-  }
-  std::stable_sort( spatialKeys.begin(), spatialKeys.end(),
-                    []( const auto &lhs, const auto &rhs ) { return lhs.first < rhs.first; } );
-
-  std::vector<std::vector<size_t>>                tileOrders;
-  std::vector<std::vector<std::array<size_t, 2>>> tilePositions;
-  std::vector<size_t>                             tileUsedRows;
-  for ( size_t start = 0; start < spatialKeys.size(); ) {
-    size_t end    = start;
-    size_t blocks = 0;
-    while ( end < spatialKeys.size() ) {
-      const auto shape =
-          getRawPatchShape( patches_[spatialKeys[end].second].patch.getNumberOfRawPoints(), oR, canvasU0 );
-      if ( blocks + shape.sizeU0 * shape.sizeV0 > tileBlocks ) { break; }
-      blocks += shape.sizeU0 * shape.sizeV0;
-      ++end;
-    }
-    std::vector<size_t>                tileOrder;
-    std::vector<std::array<size_t, 2>> positions;
-    size_t                             usedRows = 0;
-    while ( true ) {
-      if ( end == start ) {
-        throw std::invalid_argument( "A raw patch cannot be packed into an automatic atlas tile" );
-      }
-      tileOrder.clear();
-      for ( size_t i = start; i < end; ++i ) { tileOrder.push_back( spatialKeys[i].second ); }
-      if ( lowDelayEncoding ) {
-        sortRawPatchesForPacking( tileOrder, oR, canvasU0 );
-        groupRawPatchesByLod( tileOrder );
-      }
-      if ( placeRawPatches( tileOrder, oR, canvasU0, canvasV0, lowDelayEncoding, getLodBandAlignment( params ),
-                            positions, usedRows ) ) {
-        break;
-      }
-      end -= std::max<size_t>( 1, ( end - start ) / 32 );
-    }
-    if ( tileOrders.size() == kMaxAtlasTiles ) {
-      throw std::invalid_argument( "Automatic atlas tiling requires more than " + std::to_string( kMaxAtlasTiles ) +
-                                   " tiles of " + std::to_string( tileWidth ) + "x" + std::to_string( tileHeight ) );
-    }
-    tileOrders.push_back( std::move( tileOrder ) );
-    tilePositions.push_back( std::move( positions ) );
-    tileUsedRows.push_back( usedRows );
-    start = end;
-  }
-
-  const size_t tileCount = tileOrders.size();
-  const size_t columns   = std::min( tileCount, std::max<size_t>( 1, kMaxAtlasDimension / tileWidth ) );
-  const size_t rows      = ( tileCount + columns - 1 ) / columns;
-  if ( rows > kMaxAtlasDimension / tileHeight ) {
-    throw std::invalid_argument( "Automatic atlas tiling requires " + std::to_string( tileCount ) + " tiles of " +
-                                 std::to_string( tileWidth ) + "x" + std::to_string( tileHeight ) +
-                                 ", exceeding the 65535-sample atlas dimension limit" );
-  }
-
-  std::vector<size_t>                order;
-  std::vector<std::array<size_t, 2>> positions;
-  std::vector<size_t>                tileIndices;
-  for ( size_t tile = 0; tile < tileCount; ++tile ) {
-    const size_t tileX   = ( tile % columns ) * tileWidth;
-    const size_t tileY   = ( tile / columns ) * tileHeight;
-    const size_t offsetU = ( lowDelayEncoding ? tileY : tileX ) / oR;
-    const size_t offsetV = ( lowDelayEncoding ? tileX : tileY ) / oR;
-    for ( size_t k = 0; k < tileOrders[tile].size(); ++k ) {
-      order.push_back( tileOrders[tile][k] );
-      positions.push_back( { tilePositions[tile][k][0] + offsetU, tilePositions[tile][k][1] + offsetV } );
-      tileIndices.push_back( tile );
-    }
-  }
-  finalizeRawPatchLayout( order, positions, tileIndices, canvasU0, params );
-
-  if ( tileCount == 1 ) {
-    const size_t usedLength = alignUp64( std::max<size_t>( 64, tileUsedRows.front() * oR ) );
-    mapWidth_               = lowDelayEncoding ? usedLength : tileWidth;
-    mapHeight_              = lowDelayEncoding ? tileHeight : usedLength;
+    mapWidth_  = ( ( height + 64 - 1 ) / 64 ) * 64;
+    mapHeight_ = params.minimumImageWidth_;
   } else {
-    mapWidth_  = columns * tileWidth;
-    mapHeight_ = rows * tileHeight;
+    mapWidth_  = params.minimumImageWidth_;
+    mapHeight_ = ( ( height + 64 - 1 ) / 64 ) * 64;
   }
-  tiled_ = true;
-  std::cout << "Automatic atlas tiling packs " << patches_.size() << " raw patches ("
-            << patches_.size() - initialPatchCount << " added by splitting) into " << tileCount
-            << " spatial tile(s) of at most " << tileWidth << "x" << tileHeight << "; atlas " << mapWidth_ << "x"
-            << mapHeight_ << std::endl;
 }
 
 void PCCGSPatchGenerator::packRawPatches2DSimple( const PCCGSEncoderParameters &params ) {
@@ -1058,7 +845,6 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
   // for each group, store list of patches
   std::vector<std::vector<std::vector<size_t>>> perGroupPointsIndicesInPatch( maxQuantizationGroupId + 1 );
   std::vector<std::vector<PCCVector3<size_t>>>  perGroupPatchUVDs( maxQuantizationGroupId + 1 );
-  std::vector<std::vector<uint8_t>>             perGroupLodMasks( maxQuantizationGroupId + 1 );
 
   std::cout << "Split patches with adaptive quantization." << std::endl;
   for ( const auto &patchInfo : patches ) {
@@ -1077,7 +863,6 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
         continue;  // Don't create empty patch
       }
       perGroupPatchUVDs[g].push_back( rawPatchUVD );
-      perGroupLodMasks[g].push_back( patchInfo.patch.getLodMask() );
     }
   }
   std::vector<GSEncoderPatchInformation> splitPatches;
@@ -1093,15 +878,10 @@ std::vector<GSEncoderPatchInformation> PCCGSPatchGenerator::splitPatchesAdaptive
         bbox.min_[j] = rawPatchUVD[j];  // NOTE: bbox.max is unused
       }
       const auto               &rawPointsBBox = perPatchSrcIdx[p];
-      GSEncoderPatchInformation patchInfo     = createPatchInfo( bbox, perGroupLodMasks[g][p], rawPointsBBox );
+      GSEncoderPatchInformation patchInfo     = createPatchInfo( bbox, 0, rawPointsBBox );
       patchInfo.patch.shBitdepthDelta_        = source.getQuantizationGroupBitDepthDelta( g );
       splitPatches.push_back( patchInfo );
     }
   }
-  // Keep the patches of each LoD level contiguous, as the input patches are.
-  std::stable_sort( splitPatches.begin(), splitPatches.end(),
-                    []( const GSEncoderPatchInformation &lhs, const GSEncoderPatchInformation &rhs ) {
-                      return lhs.patch.getLodMask() < rhs.patch.getLodMask();
-                    } );
   return splitPatches;
 }

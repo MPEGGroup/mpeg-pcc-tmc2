@@ -1,5 +1,4 @@
 #include "PCCGSConformance.h"
-#include "PCCConformance.h"
 #include "PCCV3CParameterSet.h"
 
 #include <limits>
@@ -14,17 +13,6 @@ void require( bool condition ) {
 }  // namespace
 
 int main() {
-  require( PCCConformance::maxGsBitrateKbps( { 1000 }, 30 ) == 8 );
-  require( PCCConformance::maxGsBitrateKbps( { 1001 }, 30 ) == 9 );
-  std::vector<uint64_t> videoBytes( 30, 1000 );
-  require( PCCConformance::maxGsBitrateKbps( videoBytes, 30 ) == 240 );
-  videoBytes.push_back( 2000 );
-  require( PCCConformance::maxGsBitrateKbps( videoBytes, 30 ) == 248 );
-  videoBytes.assign( 30, 2000 );
-  videoBytes.resize( 60, 1000 );
-  require( PCCConformance::maxGsBitrateKbps( videoBytes, 30 ) == 480 );
-  require( PCCConformance::maxGsBitrateKbps( {}, 30 ) == 0 );
-  require( PCCConformance::maxGsBitrateKbps( { 1000 }, 0 ) == 0 );
   PCCGSLevelMetrics metrics;
   uint8_t           groupIdc = 0;
   ProfileTierLevel  defaultPtl;

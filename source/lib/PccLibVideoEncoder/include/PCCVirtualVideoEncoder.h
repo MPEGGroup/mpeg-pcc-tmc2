@@ -49,8 +49,6 @@ struct PCCVideoEncoderParameters {
   int32_t     inputBitDepth_               = 8;
   int32_t     internalBitDepth_            = 8;
   int32_t     outputBitDepth_              = 8;
-  size_t      maxCodedWidth_               = 0;
-  size_t      maxCodedHeight_              = 0;
   bool        use444CodecIo_               = false;
   bool        usePccMotionEstimation_      = false;
   std::string blockToPatchFile_            = {};
