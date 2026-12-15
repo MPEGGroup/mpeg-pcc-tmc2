@@ -2747,11 +2747,11 @@ void PCCBitstreamWriter::vuiParameters( PCCBitstream  &bitstream,
       WRITE_CODE( vp.getDisplayBoxOrigin( d ), n );  // u(v)
       WRITE_CODE( vp.getDisplayBoxSize( d ), n );    // u(v)
     }
-    WRITE_CODE( vp.getAnchorPointPresentFlag(), 1 );  // u(1)
-    if ( vp.getAnchorPointPresentFlag() ) {
-      for ( size_t d = 0; d < 3; d++ ) {
-        WRITE_CODE( vp.getAnchorPoint( d ), n );  // u(v)
-      }
+  }
+  WRITE_CODE( vp.getAnchorPointPresentFlag(), 1 );  // u(1)
+  if ( vp.getAnchorPointPresentFlag() ) {
+    for ( size_t d = 0; d < 3; d++ ) {
+      WRITE_CODE( vp.getAnchorPoint( d ), n );  // u(v)
     }
   }
 }
@@ -2767,22 +2767,41 @@ void PCCBitstreamWriter::hrdParameters( PCCBitstream &bitstream, HrdParameters &
   }
   for ( size_t i = 0; i <= hp.getMaxNumSubLayersMinus1(); i++ ) {
     WRITE_CODE( hp.getFixedAtlasRateGeneralFlag( i ), 1 );  // u(1)
+    const bool fixedWithinCas = hp.getFixedAtlasRateGeneralFlag( i ) || hp.getFixedAtlasRateWithinCasFlag( i );
     if ( !hp.getFixedAtlasRateGeneralFlag( i ) ) {
       WRITE_CODE( hp.getFixedAtlasRateWithinCasFlag( i ), 1 );  // u(1)
     }
-    if ( hp.getFixedAtlasRateWithinCasFlag( i ) ) {
-      WRITE_CODE( hp.getElementalDurationInTcMinus1( i ), 1 );  // ue(v)
+    if ( fixedWithinCas ) {
+      if ( hp.getElementalDurationInTcMinus1( i ) > 2047 ) {
+        fprintf( stderr, "Invalid HRD elemental duration: exceeds 2047\n" );
+        exit( EXIT_FAILURE );
+      }
+      WRITE_UVLC( hp.getElementalDurationInTcMinus1( i ) );  // ue(v)
     } else {
       WRITE_CODE( hp.getLowDelayFlag( i ), 1 );  // u(1)
     }
-    if ( !hp.getLowDelayFlag( i ) ) {
-      WRITE_CODE( hp.getCabCntMinus1( i ), 1 );  // ue(v)
+    const bool lowDelay = !fixedWithinCas && hp.getLowDelayFlag( i );
+    const size_t cabCnt = lowDelay ? 0 : hp.getCabCntMinus1( i );
+    if ( cabCnt > 31 ) {
+      fprintf( stderr, "Invalid HRD CAB count: exceeds 31\n" );
+      exit( EXIT_FAILURE );
+    }
+    if ( !lowDelay ) {
+      WRITE_UVLC( cabCnt );  // ue(v)
     }
     if ( hp.getNalParametersPresentFlag() ) {
-      hrdSubLayerParameters( bitstream, hp.getHdrSubLayerParameters( 0, i ), hp.getCabCntMinus1( i ) );
+      if ( hp.getHdrSubLayerParameters( 0, i ).size() < cabCnt + 1 ) {
+        fprintf( stderr, "Missing NAL HRD sub-layer parameters\n" );
+        exit( EXIT_FAILURE );
+      }
+      hrdSubLayerParameters( bitstream, hp.getHdrSubLayerParameters( 0, i ), cabCnt );
     }
     if ( hp.getAclParametersPresentFlag() ) {
-      hrdSubLayerParameters( bitstream, hp.getHdrSubLayerParameters( 1, i ), hp.getCabCntMinus1( i ) );
+      if ( hp.getHdrSubLayerParameters( 1, i ).size() < cabCnt + 1 ) {
+        fprintf( stderr, "Missing ACL HRD sub-layer parameters\n" );
+        exit( EXIT_FAILURE );
+      }
+      hrdSubLayerParameters( bitstream, hp.getHdrSubLayerParameters( 1, i ), cabCnt );
     }
   }
 }

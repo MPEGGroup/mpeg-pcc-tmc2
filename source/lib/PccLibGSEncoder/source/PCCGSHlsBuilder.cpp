@@ -278,12 +278,12 @@ void PCCGSHlsBuilder::initializeAtlasAspsHls( PCCHighLevelSyntax &hls, const PCC
       vp.setDisplayBoxSize( 0, params.vuiDisplayBoxSizeX_ );
       vp.setDisplayBoxSize( 1, params.vuiDisplayBoxSizeY_ );
       vp.setDisplayBoxSize( 2, params.vuiDisplayBoxSizeZ_ );
-      vp.setAnchorPointPresentFlag( params.vuiAnchorPointPresentFlag_ );
-      if ( params.vuiAnchorPointPresentFlag_ ) {
-        vp.setAnchorPoint( 0, params.vuiAnchorPointX_ );
-        vp.setAnchorPoint( 1, params.vuiAnchorPointY_ );
-        vp.setAnchorPoint( 2, params.vuiAnchorPointZ_ );
-      }
+    }
+    vp.setAnchorPointPresentFlag( params.vuiAnchorPointPresentFlag_ );
+    if ( params.vuiAnchorPointPresentFlag_ ) {
+      vp.setAnchorPoint( 0, params.vuiAnchorPointX_ );
+      vp.setAnchorPoint( 1, params.vuiAnchorPointY_ );
+      vp.setAnchorPoint( 2, params.vuiAnchorPointZ_ );
     }
   }
   asps.setExtensionFlag( true );

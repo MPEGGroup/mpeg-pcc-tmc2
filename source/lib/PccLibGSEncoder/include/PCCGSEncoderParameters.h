@@ -268,12 +268,12 @@ struct PCCGSEncoderParameters {
         std::cout << "  " << field( "vuiDisplayBoxSizeX" ) << vuiDisplayBoxSizeX_ << "\n";
         std::cout << "  " << field( "vuiDisplayBoxSizeY" ) << vuiDisplayBoxSizeY_ << "\n";
         std::cout << "  " << field( "vuiDisplayBoxSizeZ" ) << vuiDisplayBoxSizeZ_ << "\n";
-        std::cout << "  " << field( "vuiAnchorPointPresentFlag" ) << vuiAnchorPointPresentFlag_ << "\n";
-        if ( vuiAnchorPointPresentFlag_ ) {
-          std::cout << "  " << field( "vuiAnchorPointX" ) << vuiAnchorPointX_ << "\n";
-          std::cout << "  " << field( "vuiAnchorPointY" ) << vuiAnchorPointY_ << "\n";
-          std::cout << "  " << field( "vuiAnchorPointZ" ) << vuiAnchorPointZ_ << "\n";
-        }
+      }
+      std::cout << "  " << field( "vuiAnchorPointPresentFlag" ) << vuiAnchorPointPresentFlag_ << "\n";
+      if ( vuiAnchorPointPresentFlag_ ) {
+        std::cout << "  " << field( "vuiAnchorPointX" ) << vuiAnchorPointX_ << "\n";
+        std::cout << "  " << field( "vuiAnchorPointY" ) << vuiAnchorPointY_ << "\n";
+        std::cout << "  " << field( "vuiAnchorPointZ" ) << vuiAnchorPointZ_ << "\n";
       }
     }
   }

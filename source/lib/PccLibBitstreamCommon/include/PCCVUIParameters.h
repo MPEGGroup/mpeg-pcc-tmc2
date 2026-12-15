@@ -77,13 +77,13 @@ class HrdParameters {
       cabSizeScale_( 0 ),
       elementalDurationInTcMinus1_( 0 ),
       cabCntMinus1_( 0 ) {
-    fixedAtlasRateGeneralFlag_.resize( maxNumSubLayersMinus1_ );
-    fixedAtlasRateWithinCasFlag_.resize( maxNumSubLayersMinus1_ );
-    elementalDurationInTcMinus1_.resize( maxNumSubLayersMinus1_ );
-    lowDelayFlag_.resize( maxNumSubLayersMinus1_ );
-    cabCntMinus1_.resize( maxNumSubLayersMinus1_ );
-    subLayerParameters_[0].resize( maxNumSubLayersMinus1_ );
-    subLayerParameters_[1].resize( maxNumSubLayersMinus1_ );
+    fixedAtlasRateGeneralFlag_.resize( maxNumSubLayersMinus1_ + 1 );
+    fixedAtlasRateWithinCasFlag_.resize( maxNumSubLayersMinus1_ + 1 );
+    elementalDurationInTcMinus1_.resize( maxNumSubLayersMinus1_ + 1 );
+    lowDelayFlag_.resize( maxNumSubLayersMinus1_ + 1 );
+    cabCntMinus1_.resize( maxNumSubLayersMinus1_ + 1 );
+    subLayerParameters_[0].resize( maxNumSubLayersMinus1_ + 1 );
+    subLayerParameters_[1].resize( maxNumSubLayersMinus1_ + 1 );
   }
   ~HrdParameters() {
     fixedAtlasRateGeneralFlag_.clear();
@@ -103,7 +103,7 @@ class HrdParameters {
   uint8_t                getCabSizeScale() { return cabSizeScale_; }
   bool                   getFixedAtlasRateGeneralFlag( size_t i ) { return fixedAtlasRateGeneralFlag_[i]; }
   bool                   getFixedAtlasRateWithinCasFlag( size_t i ) { return fixedAtlasRateWithinCasFlag_[i]; }
-  bool                   getElementalDurationInTcMinus1( size_t i ) { return elementalDurationInTcMinus1_[i]; }
+  uint32_t               getElementalDurationInTcMinus1( size_t i ) { return elementalDurationInTcMinus1_[i]; }
   bool                   getLowDelayFlag( size_t i ) { return lowDelayFlag_[i]; }
   uint32_t               getCabCntMinus1( size_t i ) { return cabCntMinus1_[i]; }
   HrdSubLayerParameters &getHdrSubLayerParameters( size_t i, size_t j ) { return subLayerParameters_[i][j]; }

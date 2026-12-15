@@ -2714,6 +2714,10 @@ void PCCBitstreamReader::vuiParameters( PCCBitstream  &bitstream,
     vp.setConstrainedTilesAcrossV3cComponentsIdc( bitstream.readUvlc() );  // ue(v)
     vp.setMaxNumTilesPerAtlasMinus1( bitstream.readUvlc() );               // ue(v)
   }
+  vp.setMaxCodedVideoResolutionPresentFlag( bitstream.read( 1 ) );  // u(1)
+  if ( vp.getMaxCodedVideoResolutionPresentFlag() ) {
+    maxCodedVideoResolution( bitstream, vp.getMaxCodedVideoResolution() );
+  }
   vp.setCoordinateSystemParametersPresentFlag( bitstream.read( 1 ) );  // u(1)
   if ( vp.getCoordinateSystemParametersPresentFlag() ) {
     coordinateSystemParameters( bitstream, vp.getCoordinateSystemParameters() );
@@ -2725,11 +2729,11 @@ void PCCBitstreamReader::vuiParameters( PCCBitstream  &bitstream,
       vp.setDisplayBoxOrigin( d, bitstream.read( n ) );  // u(v)
       vp.setDisplayBoxSize( d, bitstream.read( n ) );    // u(v)
     }
-    vp.setAnchorPointPresentFlag( bitstream.read( 1 ) );  // u(1)
-    if ( vp.getAnchorPointPresentFlag() ) {
-      for ( size_t d = 0; d < 3; d++ ) {
-        vp.setAnchorPoint( d, bitstream.read( n ) );  // u(v)
-      }
+  }
+  vp.setAnchorPointPresentFlag( bitstream.read( 1 ) );  // u(1)
+  if ( vp.getAnchorPointPresentFlag() ) {
+    for ( size_t d = 0; d < 3; d++ ) {
+      vp.setAnchorPoint( d, bitstream.read( n ) );  // u(v)
     }
   }
 }
@@ -2746,14 +2750,27 @@ void PCCBitstreamReader::hrdParameters( PCCBitstream &bitstream, HrdParameters &
     hp.setFixedAtlasRateGeneralFlag( i, bitstream.read( 1 ) != 0U );  // u(1)
     if ( !hp.getFixedAtlasRateGeneralFlag( i ) ) {
       hp.setFixedAtlasRateWithinCasFlag( i, bitstream.read( 1 ) != 0U );  // u(1)
+    } else {
+      hp.setFixedAtlasRateWithinCasFlag( i, true );
     }
     if ( hp.getFixedAtlasRateWithinCasFlag( i ) ) {
-      hp.setElementalDurationInTcMinus1( i, bitstream.read( 1 ) );  // ue(v)
+      hp.setElementalDurationInTcMinus1( i, bitstream.readUvlc() );  // ue(v)
+      if ( hp.getElementalDurationInTcMinus1( i ) > 2047 ) {
+        fprintf( stderr, "Invalid HRD elemental duration: exceeds 2047\n" );
+        exit( EXIT_FAILURE );
+      }
+      hp.setLowDelayFlag( i, false );
     } else {
       hp.setLowDelayFlag( i, bitstream.read( 1 ) != 0U );  // u(1)
     }
     if ( !hp.getLowDelayFlag( i ) ) {
-      hp.setCabCntMinus1( i, bitstream.read( 1 ) );  // ue(v)
+      hp.setCabCntMinus1( i, bitstream.readUvlc() );  // ue(v)
+      if ( hp.getCabCntMinus1( i ) > 31 ) {
+        fprintf( stderr, "Invalid HRD CAB count: exceeds 31\n" );
+        exit( EXIT_FAILURE );
+      }
+    } else {
+      hp.setCabCntMinus1( i, 0 );
     }
     if ( hp.getNalParametersPresentFlag() ) {
       hrdSubLayerParameters( bitstream, hp.getHdrSubLayerParameters( 0, i ), hp.getCabCntMinus1( i ) );

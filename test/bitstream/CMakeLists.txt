@@ -15,6 +15,26 @@ foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated
 endforeach()
 set_tests_properties(gs_sh_mapping PROPERTIES TIMEOUT 10)
 
+add_executable(test_vui_syntax vui_syntax.cpp)
+target_include_directories(
+  test_vui_syntax PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamReader/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamWriter/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibAdaptation/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibVideoEncoder/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibGSEncoder/include)
+target_link_libraries(test_vui_syntax PRIVATE PccLibGSEncoder PccLibBitstreamReader PccLibBitstreamWriter)
+add_test(NAME vui_syntax COMMAND test_vui_syntax)
+foreach(mode IN ITEMS hrd-duration-reader hrd-duration-writer hrd-cab-reader hrd-cab-writer
+                      hrd-missing-nal-writer hrd-missing-acl-writer)
+  add_test(
+    NAME vui_${mode}
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:test_vui_syntax> -DMODE=${mode}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid.cmake)
+endforeach()
+
 if(USE_HMLIB_VIDEO_CODEC AND HM_VERSION MATCHES "^HM-18\\.0")
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_executable(test_hm_sei_init hm_sei_init.cpp)
