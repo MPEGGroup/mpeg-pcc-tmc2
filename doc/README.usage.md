@@ -31,6 +31,11 @@ Therefore if a setting is set via a configuration file, and then a
 subsequent command line parameter changes that same setting, the command
 line parameter value will be used.
 
+This also applies to list parameters given as comma-separated integers
+(e.g. `packQP`, `lodSplitRatios`, `roiBoundingBoxMinX`): a later value
+replaces the whole list instead of being appended to it. Spaces after the
+commas are allowed; empty or non-integer entries are rejected with an error.
+
 
 
 Common test condition configurations

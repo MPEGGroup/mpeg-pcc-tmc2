@@ -36,6 +36,9 @@
 #include <string>
 #include <list>
 #include <map>
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
 
 #define JVET_O0549_ENCODER_ONLY_FILTER_POL 1 // JVET-O0549: Encoder-only GOP-based temporal filter. Program Options Lite related changes.
 
@@ -49,16 +52,24 @@ namespace df
 {
   namespace program_options_lite
   {
+    // Parses a comma-separated integer list such as "17,13" or "17, 13". Each occurrence of an
+    // option replaces the previous value, so a later configuration file or command-line argument
+    // overrides an earlier one. Empty or non-integer entries throw, which is reported as a ParseFailure.
     static std::istream& operator>>( std::istream& in, std::vector<int>& vector ) {
+      vector.clear();
       std::string str;
-      in >> str;
-      str.erase( std::remove( str.begin(), str.end(), ' ' ), str.end() );
-      size_t pos = 0;
-      while ( ( pos = str.find( "," ) ) != std::string::npos ) {
-        vector.push_back( std::stoi( str.substr( 0, pos ) ) );
-        str.erase( 0, pos + 1 );
+      std::getline( in, str );
+      str.erase( std::remove_if( str.begin(), str.end(), []( unsigned char c ) { return std::isspace( c ); } ),
+                 str.end() );
+      if ( str.empty() || str.back() == ',' ) { throw std::invalid_argument( "empty list entry" ); }
+      std::istringstream tokens( str );
+      std::string        token;
+      while ( std::getline( tokens, token, ',' ) ) {
+        size_t    pos   = 0;
+        const int value = std::stoi( token, &pos );
+        if ( pos != token.size() ) { throw std::invalid_argument( "invalid list entry: " + token ); }
+        vector.push_back( value );
       }
-      vector.push_back( std::stoi( str.substr( 0, pos ) ) );
       return in;
     }
 
@@ -67,15 +78,16 @@ namespace df
     struct ParseFailure : public std::exception
     {
       ParseFailure(std::string arg0, std::string val0) throw()
-      : arg(arg0), val(val0)
+      : arg(arg0), val(val0), msg("Error parsing option \"" + arg0 + "\" with argument \"" + val0 + "\"")
       {}
 
       ~ParseFailure() throw() {};
 
       std::string arg;
       std::string val;
+      std::string msg;
 
-      const char* what() const throw() { return "Option Parse Failure"; }
+      const char* what() const throw() { return msg.c_str(); }
     };
 
     struct ErrorReporter
