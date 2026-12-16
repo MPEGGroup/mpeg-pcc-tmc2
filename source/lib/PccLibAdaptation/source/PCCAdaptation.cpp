@@ -4293,8 +4293,19 @@ bool PCCAdaptation::pruneAndGroupAdaptiveQuantization( const PCCPointSetGS     &
       std::cerr << "Error - Cannot retain adaptive SH Gaussians with a zero nominal bit depth" << std::endl;
       return false;
     }
+    // Codec errors are amplified at low SH bit depths, so prunable groups get the largest bit depth
+    // delta used by a non-prunable group (and merge into it) rather than a single SH bit.
+    const int        shBitDepth = static_cast<int>( params.shBitDepth_ );
+    std::vector<int> usedGroups( groupIds.begin(), groupIds.end() );
+    std::sort( usedGroups.begin(), usedGroups.end() );
+    usedGroups.erase( std::unique( usedGroups.begin(), usedGroups.end() ), usedGroups.end() );
+    int retainedBitshift = -1;
+    for ( int gid : usedGroups ) {
+      if ( shBitshifts[gid] < shBitDepth ) { retainedBitshift = std::max( retainedBitshift, shBitshifts[gid] ); }
+    }
+    if ( retainedBitshift < 0 ) { retainedBitshift = shBitDepth - 1; }
     for ( auto &bitshift : shBitshifts ) {
-      bitshift = std::min( bitshift, static_cast<int>( params.shBitDepth_ ) - 1 );
+      if ( bitshift >= shBitDepth ) { bitshift = retainedBitshift; }
     }
   }
 

@@ -216,7 +216,8 @@ bool parseParameters( int                           argc,
      ( "disableAdaptiveShPruning",
       adaptationParams.disableAdaptiveShPruning_,
       adaptationParams.disableAdaptiveShPruning_,
-      "Disable pruning of Gaussians assigned 0 adaptive SH bits; such Gaussians are encoded with at least one bit" )
+      "Disable pruning of Gaussians assigned 0 adaptive SH bits; such Gaussians use the largest bit depth delta of "
+      "the non-prunable groups (one SH bit if all groups are prunable)" )
     ( "adaptiveBitshifts",
       adaptationParams.adaptiveShBitshifts_,
       adaptationParams.adaptiveShBitshifts_,

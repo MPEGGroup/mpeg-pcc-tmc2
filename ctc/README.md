@@ -174,7 +174,9 @@ mpeg-gsc-importance --threads=2 \
 
 Pass the resulting template to the encoder with `--importanceScoresPath`.
 With adaptive SH quantization, `--disableAdaptiveShPruning=1` keeps Gaussians
-that would otherwise be pruned and assigns them at least one SH bit. Uniform
+that would otherwise be pruned and assigns them the largest bit depth delta used
+by a non-prunable group, so they are coded with the same SH precision as the
+least important retained Gaussians (one SH bit if every group is prunable). Uniform
 SH dequantization rejects zero-bit streams because its reconstruction formula
 is undefined at zero bit depth.
 

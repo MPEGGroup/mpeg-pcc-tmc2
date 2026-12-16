@@ -180,7 +180,37 @@ static bool testAdaptiveNonuniformShQuantization( bool adaptive ) {
   return true;
 }
 
+static bool testLogModeRetainedBitshift( const char *scores, std::vector<int> bitshifts, int expectedDelta ) {
+  const std::string path = "gs_adaptive_pruning_log_scores.txt";
+  {
+    std::ofstream out( path );
+    out << scores;
+  }
+  PCCPointSetGS input;
+  input.addSphericalHarmonics();
+  input.resize( 2 );
+  input.setSphericalHarmonicsCount( 1 );
+  PCCAdaptationParameters params;
+  params.enableAdaptiveShQuantization_ = true;
+  params.disableAdaptiveShPruning_     = true;
+  params.adaptiveQuantizationMode_     = 0;
+  params.adaptiveShBitshifts_          = bitshifts;
+  params.shBitDepth_                   = 10;
+  params.importanceScoresPath_         = path;
+  PCCAdaptation adaptation;
+  PCCPointSetGS kept;
+  const bool    ok = adaptation.pruneAndGroupAdaptiveQuantization( input, kept, params, 0 );
+  std::remove( path.c_str() );
+  return check( ok && kept.getPointCount() == 2 &&
+                    kept.getQuantizationGroupBitDepthDeltas() == std::vector<int>( { expectedDelta } ),
+                "Disabled pruning did not assign the expected bit depth delta to prunable Gaussians" );
+}
+
 static bool testAdaptiveShPruning() {
+  // Largest non-prunable delta (3) is reused; with no non-prunable group fall back to one SH bit.
+  if ( !testLogModeRetainedBitshift( "1\n0.0001\n", { 3, 10 }, 3 ) ||
+       !testLogModeRetainedBitshift( "1\n1\n", { 10 }, 9 ) )
+    return false;
   const std::string path = "gs_adaptive_pruning_scores.txt";
   {
     std::ofstream out( path );
@@ -206,8 +236,11 @@ static bool testAdaptiveShPruning() {
   if ( !check( ok && pruned.getPointCount() == 1 && kept.getPointCount() == 2,
                "Adaptive SH pruning or disabled-pruning retention failed" ) ) return false;
   const auto group = kept.getQuantizationGroupIds()[1];
-  if ( !check( kept.getQuantizationGroupBitDepthDeltas()[group] == 9,
-               "Retained zero-importance Gaussian did not receive one SH bit" ) ) return false;
+  const auto prunedDelta = pruned.getQuantizationGroupBitDepthDeltas()[pruned.getQuantizationGroupIds()[0]];
+  if ( !check( group == kept.getQuantizationGroupIds()[0] && kept.getQuantizationGroupBitDepthDeltas().size() == 1 &&
+                   kept.getQuantizationGroupBitDepthDeltas()[group] == prunedDelta && prunedDelta < 10,
+               "Retained zero-importance Gaussian did not reuse the largest non-prunable bit depth delta" ) )
+    return false;
   PCCPointSet3 quantized;
   quantized.addSphericalHarmonics();
   quantized.resize( 2 );
