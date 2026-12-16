@@ -34,6 +34,9 @@ zero SH coefficients. Disable the transform or provide SH coefficients with
 SH quantization enabled. This avoids streams affected by the current decoder's
 zero-count handling; it does not change the decoder.
 
+SH linear prediction (`shPredictionEnabled=1`) is only applied after the 2D SH
+transform, so the encoder rejects it with `gsdTransform2dPresentFlag=0`.
+
 ## GS level selection
 
 The encoder selects a GS level automatically by default (`levelIdc=0`), using

@@ -400,7 +400,7 @@ bool parseParameters( int                           argc,
     ( "shPredictionEnabled",
       encoderParams.shPredictionEnabled_,
       encoderParams.shPredictionEnabled_,
-      "Enable SH linear prediction (m76155)" )
+      "Enable SH linear prediction (m76155). Requires gsdTransform2dPresentFlag=1" )
     ( "enableScalePowerTransform",
       encoderParams.enableScalePowerTransform_,
       encoderParams.enableScalePowerTransform_,
@@ -580,6 +580,12 @@ bool parseParameters( int                           argc,
          encoderParams.packQP_.empty() || encoderParams.packQP_.size() > 2 ) ) {
     std::cerr << "Error: automaticPackedMapsCtcQpGroups requires automatic attribute packing "
                  "and one or two packQP values\n";
+    return false;
+  }
+
+  if ( encoderParams.shPredictionEnabled_ && !encoderParams.gsdTransform2dPresentFlag_ ) {
+    std::cerr << "Error: shPredictionEnabled=1 is not allowed with gsdTransform2dPresentFlag=0; "
+                 "SH linear prediction is only applied after the 2D SH transform\n";
     return false;
   }
 
