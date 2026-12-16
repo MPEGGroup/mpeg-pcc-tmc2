@@ -173,7 +173,7 @@ mpeg-gsc-importance --threads=2 \
 ```
 
 Pass the resulting template to the encoder with `--importanceScoresPath`.
-With adaptive SH quantization, `--keepZeroShBitGaussians=1` keeps Gaussians
+With adaptive SH quantization, `--disableAdaptiveShPruning=1` keeps Gaussians
 that would otherwise be pruned and assigns them at least one SH bit. Uniform
 SH dequantization rejects zero-bit streams because its reconstruction formula
 is undefined at zero bit depth.

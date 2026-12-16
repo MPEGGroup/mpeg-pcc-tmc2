@@ -180,8 +180,8 @@ static bool testAdaptiveNonuniformShQuantization( bool adaptive ) {
   return true;
 }
 
-static bool testAdaptiveZeroBitHandling() {
-  const std::string path = "gs_adaptive_zero_scores.txt";
+static bool testAdaptiveShPruning() {
+  const std::string path = "gs_adaptive_pruning_scores.txt";
   {
     std::ofstream out( path );
     out << "1\n0\n";
@@ -200,11 +200,11 @@ static bool testAdaptiveZeroBitHandling() {
   PCCAdaptation adaptation;
   PCCPointSetGS pruned, kept;
   bool ok = adaptation.pruneAndGroupAdaptiveQuantization( input, pruned, params, 0 );
-  params.keepZeroShBitGaussians_ = true;
+  params.disableAdaptiveShPruning_ = true;
   ok = ok && adaptation.pruneAndGroupAdaptiveQuantization( input, kept, params, 0 );
   std::remove( path.c_str() );
   if ( !check( ok && pruned.getPointCount() == 1 && kept.getPointCount() == 2,
-               "Adaptive SH zero-bit pruning or retention failed" ) ) return false;
+               "Adaptive SH pruning or disabled-pruning retention failed" ) ) return false;
   const auto group = kept.getQuantizationGroupIds()[1];
   if ( !check( kept.getQuantizationGroupBitDepthDeltas()[group] == 9,
                "Retained zero-importance Gaussian did not receive one SH bit" ) ) return false;
@@ -820,8 +820,8 @@ static bool testPackedRegionExpansion() {
 }
 
 int main( int argc, char *argv[] ) {
-  if ( argc == 2 && std::string( argv[1] ) == "adaptive-zero-bit" ) {
-    return testAdaptiveZeroBitHandling() ? 0 : 1;
+  if ( argc == 2 && std::string( argv[1] ) == "adaptive-sh-pruning" ) {
+    return testAdaptiveShPruning() ? 0 : 1;
   }
   if ( argc == 2 && std::string( argv[1] ) == "reduction-ungrouped" ) {
     return testUngroupedDimensionReduction() && testReductionDcRoundTrip( false ) &&
@@ -844,7 +844,7 @@ int main( int argc, char *argv[] ) {
   }
   if ( !testInvalidPointSet( 4 ) || !testInvalidPointSet( 51 ) || !testAdaptation() || !testShDequantization() ||
        !testAdaptiveNonuniformShQuantization( false ) || !testAdaptiveNonuniformShQuantization( true ) ||
-       !testAdaptiveZeroBitHandling() ||
+       !testAdaptiveShPruning() ||
        !testConformanceDequantizationParameters() || !testPartialPrediction() ||
        !testRejectedPredictionKeepsOriginal() || !testInverseScalePowerTransformOrder() )
     return 1;

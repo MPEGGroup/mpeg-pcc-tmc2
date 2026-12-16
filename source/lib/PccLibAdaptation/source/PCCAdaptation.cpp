@@ -4288,7 +4288,7 @@ bool PCCAdaptation::pruneAndGroupAdaptiveQuantization( const PCCPointSetGS     &
 
   for ( auto &gid : groupIds ) { gid = std::max( 0, std::min( gid, static_cast<int>( shBitshifts.size() - 1 ) ) ); }
 
-  if ( params.keepZeroShBitGaussians_ ) {
+  if ( params.disableAdaptiveShPruning_ ) {
     if ( params.shBitDepth_ == 0 ) {
       std::cerr << "Error - Cannot retain adaptive SH Gaussians with a zero nominal bit depth" << std::endl;
       return false;
@@ -4314,7 +4314,7 @@ bool PCCAdaptation::pruneAndGroupAdaptiveQuantization( const PCCPointSetGS     &
     int       bits     = static_cast<int>( maxShBitDepth ) - bitshift;
     bits               = std::max( 0, std::min( static_cast<int>( maxShBitDepth ), bits ) );
 
-    if ( bits > 0 || params.keepZeroShBitGaussians_ ) {
+    if ( bits > 0 || params.disableAdaptiveShPruning_ ) {
       keepIndices.push_back( i );
       groupIdsKept.push_back( static_cast<uint16_t>( gid ) );
     } else {

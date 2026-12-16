@@ -213,10 +213,10 @@ bool parseParameters( int                           argc,
       adaptationParams.enableAdaptiveShQuantization_,
       adaptationParams.enableAdaptiveShQuantization_,
       "Enable adaptive SH quantization" )
-     ( "keepZeroShBitGaussians",
-      adaptationParams.keepZeroShBitGaussians_,
-      adaptationParams.keepZeroShBitGaussians_,
-      "Keep Gaussians assigned 0 adaptive SH bits by encoding them with at least one bit" )
+     ( "disableAdaptiveShPruning",
+      adaptationParams.disableAdaptiveShPruning_,
+      adaptationParams.disableAdaptiveShPruning_,
+      "Disable pruning of Gaussians assigned 0 adaptive SH bits; such Gaussians are encoded with at least one bit" )
     ( "adaptiveBitshifts",
       adaptationParams.adaptiveShBitshifts_,
       adaptationParams.adaptiveShBitshifts_,

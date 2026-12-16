@@ -200,7 +200,7 @@ struct PCCAdaptationParameters {
   uint32_t adaptiveQuantizationMode_ = 1;
 
   /// Retain Gaussians assigned 0 SH bits, encoding them with at least one SH bit.
-  bool keepZeroShBitGaussians_ = false;
+  bool disableAdaptiveShPruning_ = false;
 
   /// List of bitshifts for each adaptive quantization group index
   std::vector<int> adaptiveShBitshifts_;
@@ -349,7 +349,7 @@ struct PCCAdaptationParameters {
     std::cout << "  " << field( "isPlanar" ) << isPlanar_ << "\n";
     std::cout << "  " << field( "adaptiveQuantizationMode" ) << adaptiveQuantizationMode_ << "\n";
     std::cout << "  " << field( "enableAdaptiveShQuantization" ) << enableAdaptiveShQuantization_ << "\n";
-    std::cout << "  " << field( "keepZeroShBitGaussians" ) << keepZeroShBitGaussians_ << "\n";
+    std::cout << "  " << field( "disableAdaptiveShPruning" ) << disableAdaptiveShPruning_ << "\n";
     std::cout << "  " << field( "adaptiveShBitshifts" ) << printVec( adaptiveShBitshifts_ ) << "\n";
     std::cout << "  " << field( "importanceScoresPath" ) << importanceScoresPath_ << "\n";
     std::cout << "  " << field( "enableShDimensionReduction" ) << enableShDimensionReduction_ << "\n";
