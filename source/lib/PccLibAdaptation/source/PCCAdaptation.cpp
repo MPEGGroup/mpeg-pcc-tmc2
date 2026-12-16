@@ -2794,7 +2794,8 @@ bool PCCAdaptation::sphericalHarmonicsLinearPrediction( PCCPointSetGS &pointClou
     std::vector<double> weights( ns );
     for ( int j = 0; j < ns; j++ ) { weights[j] = lsResult.x[j]; }
 
-    double resVar = 0.0;
+    std::vector<double> residual( pointCount );
+    double              resVar = 0.0;
     for ( size_t p = 0; p < pointCount; p++ ) {
       double pred = 0.0;
       for ( int j = 0; j < ns; j++ ) {
@@ -2802,14 +2803,16 @@ bool PCCAdaptation::sphericalHarmonicsLinearPrediction( PCCPointSetGS &pointClou
         int sCh = selectedSrc[j] % 3;
         pred += weights[j] * shData[p][sSh][sCh];
       }
-      double residual         = shData[p][tgtSh][tgtCh] - pred;
-      shData[p][tgtSh][tgtCh] = static_cast<float>( residual );
-      resVar += residual * residual;
+      residual[p] = shData[p][tgtSh][tgtCh] - pred;
+      resVar += residual[p] * residual[p];
     }
     resVar /= pointCount;
 
+    // Only replace the component by its residual when prediction is signalled for it,
+    // otherwise the decoder cannot add the prediction back.
     double reduction = ( tgtVar - resVar ) / tgtVar;
     if ( reduction >= reductionth ) {
+      for ( size_t p = 0; p < pointCount; p++ ) { shData[p][tgtSh][tgtCh] = static_cast<float>( residual[p] ); }
       auto &entry            = params.shPredictionEntries_[tgt];
       entry.usePrediction    = true;
       entry.numPredSrcMinus1 = ns - 1;

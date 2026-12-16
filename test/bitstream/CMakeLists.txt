@@ -70,6 +70,7 @@ add_test(NAME gs_sh_reduction_ungrouped COMMAND test_gs_sh_point_set reduction-u
 add_test(NAME gs_packed_regions COMMAND test_gs_sh_point_set packed-regions)
 add_test(NAME gs_adaptive_nonuniform_sh COMMAND test_gs_sh_point_set adaptive-nonuniform-sh)
 add_test(NAME gs_conformance_dequantization COMMAND test_gs_sh_point_set conformance-dequantization)
+add_test(NAME gs_sh_prediction_residual COMMAND test_gs_sh_point_set prediction-residual)
 
 add_executable(test_gs_opacity_dequantization gs_opacity_dequantization.cpp)
 target_include_directories(

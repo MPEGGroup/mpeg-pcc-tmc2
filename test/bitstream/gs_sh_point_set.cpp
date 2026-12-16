@@ -320,6 +320,48 @@ static bool testPartialPrediction() {
                 "SH prediction did not support a partial coefficient count" );
 }
 
+static bool testRejectedPredictionKeepsOriginal() {
+  PCCPointSetGS cloud;
+  cloud.addSphericalHarmonics();
+  cloud.resize( 64 );
+  cloud.setSphericalHarmonicsCount( 16 );
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    float ramp  = static_cast<float>( p ) - 31.5f;
+    float noise = ( p % 2 ) ? 1.0f : -1.0f;
+    auto &sh    = cloud.getSphericalHarmonic( p );
+    sh[1][0]    = 100.0f * ramp;
+    sh[9][0]    = ramp;                   // fully predictable
+    sh[10][0]   = noise + 0.005f * ramp;  // weakly correlated, below the 5 % reduction threshold
+    sh[11][0]   = 0.01f * noise;
+  }
+  const PCCPointSetGS     original = cloud;
+  PCCAdaptationParameters params;
+  PCCAdaptation           adaptation;
+  if ( !check( adaptation.sphericalHarmonicsLinearPrediction( cloud, params ) &&
+                   params.shPredictionEntries_.size() == 48 && params.shPredictionEntries_[27].usePrediction &&
+                   !params.shPredictionEntries_[30].usePrediction && !params.shPredictionEntries_[33].usePrediction,
+               "SH prediction test data did not produce both accepted and rejected targets" ) )
+    return false;
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 48; ++c ) {
+      if ( params.shPredictionEntries_[c].usePrediction ) continue;
+      if ( !check( cloud.getSphericalHarmonic( p )[c / 3][c % 3] == original.getSphericalHarmonic( p )[c / 3][c % 3],
+                   "SH prediction modified a component that is not signalled as predicted" ) )
+        return false;
+    }
+  }
+  adaptation.sphericalHarmonicsInvLinearPrediction( cloud, params );
+  for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+    for ( size_t c = 0; c < 48; ++c ) {
+      if ( !check( std::abs( cloud.getSphericalHarmonic( p )[c / 3][c % 3] -
+                             original.getSphericalHarmonic( p )[c / 3][c % 3] ) < 1e-3f,
+                   "SH prediction round trip did not restore the original components" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
 static bool testInverseShFlags( bool dequantize, bool mapping, bool predict, bool transform ) {
   PCCPointSet3 input;
   input.addSphericalHarmonics();
@@ -794,6 +836,9 @@ int main( int argc, char *argv[] ) {
   if ( argc == 2 && std::string( argv[1] ) == "conformance-dequantization" ) {
     return testConformanceDequantizationParameters() ? 0 : 1;
   }
+  if ( argc == 2 && std::string( argv[1] ) == "prediction-residual" ) {
+    return testRejectedPredictionKeepsOriginal() ? 0 : 1;
+  }
   for ( size_t count : { 1u, 4u, 16u } ) {
     if ( !testPointSet( count, true ) || !testPointSet( count, false ) ) return 1;
   }
@@ -801,7 +846,7 @@ int main( int argc, char *argv[] ) {
        !testAdaptiveNonuniformShQuantization( false ) || !testAdaptiveNonuniformShQuantization( true ) ||
        !testAdaptiveZeroBitHandling() ||
        !testConformanceDequantizationParameters() || !testPartialPrediction() ||
-       !testInverseScalePowerTransformOrder() )
+       !testRejectedPredictionKeepsOriginal() || !testInverseScalePowerTransformOrder() )
     return 1;
   for ( bool dequant : { false, true } )
     for ( bool mapping : { false, true } )
