@@ -128,6 +128,7 @@ struct PCCGSEncoderParameters {
 
   // GS SEI
   std::string gsColmapFolderPath_;
+  size_t      decodedAtlasInformationHash_{};  // 0: off, 1: MD5, 2: CRC, 3: checksum
 
   bool keepIntermediateFiles_{};
 
@@ -242,6 +243,7 @@ struct PCCGSEncoderParameters {
     std::cout << "  " << field( "rawPatchDataArrangementMethod" ) << rawPatchDataArrangementMethod_ << "\n";
     std::cout << "  " << field( "lodSplitRatios" ) << printVec( lodSplitRatios_ ) << "\n";
     std::cout << "  " << field( "gsColmapFolderPath" ) << gsColmapFolderPath_ << "\n";
+    std::cout << "  " << field( "decodedAtlasInformationHash" ) << decodedAtlasInformationHash_ << "\n";
     std::cout << "  " << field( "keepIntermediateFiles" ) << keepIntermediateFiles_ << "\n";
     std::cout << "  " << field( "encodeLinearOpacity" ) << encodeLinearOpacity_ << "\n";
     std::cout << "  " << field( "ptlPriorityOrderEnableFlag" ) << ptlPriorityOrderEnableFlag_ << "\n";

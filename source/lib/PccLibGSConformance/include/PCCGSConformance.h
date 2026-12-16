@@ -53,6 +53,9 @@ class PCCGSConformance {
                               int                      requestedTierFlag,
                               uint8_t                 &levelIdc,
                               bool                    &tierFlag );
+  // Attaches a decoded atlas information hash SEI (hashType 0: MD5, 1: CRC, 2: checksum) to the last tile layer
+  // of the most recently added atlas frame.
+  static bool addDecodedAtlasInformationHashSei( PCCHighLevelSyntax &hls, uint8_t hashType );
 #ifdef CONFORMANCE_TRACE
   static void traceConformance( PCCHighLevelSyntax &hls, PCCLogger &logger );
   static bool traceConformancePointCloud( const PCCPointSet3                           &source,

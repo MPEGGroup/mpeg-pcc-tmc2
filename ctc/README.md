@@ -113,6 +113,7 @@ For a custom run, a configuration value can be overridden on the command line af
 * `--shMappingMode=VALUE` selects a spherical-harmonics mapping mode; use the encoder help and relevant configuration files for supported values.
 * `--enableGeometryPrediction=0|1` and `--geometryPredictionSegmentVal=VALUE` control segmented PEPGA-Chain geometry residual prediction.
 * `--GSColmapFolderPath=/data/sequence/colmap_data/frame_0081/sparse/` supplies COLMAP camera data as SEI metadata.
+* `--decodedAtlasInformationHash=1|2|3` adds the decoded atlas information hash SEI (MD5, CRC or checksum); the decoder verifies it and fails on a mismatch.
 * `--lodSplitRatios=30,70` enables encoder LoD partitioning. The values define the split ratios; use `--lodTargetLodMask` on the decoder to choose which levels to reconstruct.
 
 Use `bin/PccGs4AppEncoder --help` and `bin/PccAppDecoder --help` for the complete, build-specific option lists.

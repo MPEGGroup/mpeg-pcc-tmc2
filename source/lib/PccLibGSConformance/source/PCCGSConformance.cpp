@@ -182,7 +182,6 @@ bool PCCGSConformance::selectLevelIdc( const PCCGSLevelMetrics &metrics,
 }
 
 namespace {
-#ifdef CONFORMANCE_TRACE
 class PCCGSEncoderConformanceCodec : public PCCCodec {
  public:
   using PCCCodec::deriveTilePartitions;
@@ -200,15 +199,32 @@ class PCCGSEncoderConformanceCodec : public PCCCodec {
   using PCCCodec::tilePatchCommonByteString;
 };
 
-void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
+struct GSTileRect {
+  size_t x = 0, y = 0, width = 0, height = 0;
+};
+
+// Byte strings hashed by the conformance logs and the decoded atlas information hash SEI; they match the
+// decoder-side derivation in PCCDecoder::createHashSEI() and PCCDecoder::createHlsAtlasTileLogFiles().
+struct GSAtlasHashData {
+  std::vector<AtlasTileLayerRbsp *> tileLayers;  // latest atlas frame, sorted by tile ID
+  std::vector<GSTileRect>           tileRects;
+  size_t                            atlasPatchCount = 0;
+  std::vector<uint8_t>              highLevel;
+  std::vector<uint8_t>              atlas;
+  std::vector<uint8_t>              atlasB2P;
+  std::vector<std::vector<uint8_t>> tiles;
+  std::vector<std::vector<uint8_t>> tilesB2P;
+};
+
+bool collectAtlasHashData( PCCHighLevelSyntax &hls, const char *user, GSAtlasHashData &data ) {
   auto &atlasTileLayers = hls.getAtlasTileLayerList();
-  if ( atlasTileLayers.empty() ) { return; }
+  if ( atlasTileLayers.empty() ) { return false; }
 
   // Collect the tile layers of the most recently added atlas frame in tile order.
   const size_t encFrameIndex = atlasTileLayers.back().getEncFrameIndex();
   size_t       firstLayer    = atlasTileLayers.size() - 1;
   while ( firstLayer > 0 && atlasTileLayers[firstLayer - 1].getEncFrameIndex() == encFrameIndex ) { --firstLayer; }
-  std::vector<AtlasTileLayerRbsp *> tileLayers;
+  auto &tileLayers = data.tileLayers;
   for ( size_t layerIndex = firstLayer; layerIndex < atlasTileLayers.size(); ++layerIndex ) {
     tileLayers.push_back( &atlasTileLayers[layerIndex] );
   }
@@ -217,28 +233,28 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   } );
 
   PCCGSEncoderConformanceCodec codec;
-  PCCContext context;
-  auto      &vps       = hls.getVpsList().front();
+  PCCContext                   context;
+  auto                        &vps        = hls.getVpsList().front();
   auto                        &atgl       = *tileLayers.front();
-  auto      &ath       = atgl.getHeader();
-  auto      &afps      = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
-  auto      &asps      = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-  auto      &afti      = afps.getAtlasFrameTileInformationRbsp();
+  auto                        &ath        = atgl.getHeader();
+  auto                        &afps       = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
+  auto                        &asps       = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  auto                        &afti       = afps.getAtlasFrameTileInformationRbsp();
   const bool                   singleTile = afti.getSingleTileInAtlasFrameFlag();
   const size_t                 tileCount  = singleTile ? 1 : size_t( afti.getNumTilesInAtlasFrameMinus1() ) + 1;
   if ( tileLayers.size() != tileCount ) {
-    std::cerr << "GS conformance trace: the atlas frame has " << tileLayers.size() << " tile layers but signals "
-              << tileCount << " tiles; hashes are not generated." << std::endl;
-    return;
+    std::cerr << user << ": the atlas frame has " << tileLayers.size() << " tile layers but signals " << tileCount
+              << " tiles; hashes are not generated." << std::endl;
+    return false;
   }
   for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
     if ( size_t( tileLayers[tileIndex]->getHeader().getId() ) != tileIndex ) {
-      std::cerr << "GS conformance trace: atlas tile IDs are not consecutive; hashes are not generated." << std::endl;
-      return;
+      std::cerr << user << ": atlas tile IDs are not consecutive; hashes are not generated." << std::endl;
+      return false;
     }
   }
-  const auto frameIndex = ath.getFrameIndex();
-  const auto frameWidth = asps.getFrameWidth();
+  const auto frameIndex  = ath.getFrameIndex();
+  const auto frameWidth  = asps.getFrameWidth();
   const auto frameHeight = asps.getFrameHeight();
 
   static_cast<PCCHighLevelSyntax &>( context ) = hls;
@@ -257,47 +273,23 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
       contextAfti.setBottomRightPartitionRowOffset( tileIndex, 0 );
     }
   }
-  context[frameIndex].getPartitionWidth() = contextAfti.getPartitionWidth();
+  context[frameIndex].getPartitionWidth()  = contextAfti.getPartitionWidth();
   context[frameIndex].getPartitionHeight() = contextAfti.getPartitionHeight();
-  context[frameIndex].getPartitionPosX() = contextAfti.getPartitionPosX();
-  context[frameIndex].getPartitionPosY() = contextAfti.getPartitionPosY();
+  context[frameIndex].getPartitionPosX()   = contextAfti.getPartitionPosX();
+  context[frameIndex].getPartitionPosY()   = contextAfti.getPartitionPosY();
 
-  std::vector<uint8_t> highLevelData;
-  codec.aspsCommonByteString( highLevelData, asps );
-  codec.aspsApplicationByteString( highLevelData, asps, afps );
-  codec.afpsCommonByteString( highLevelData, context, ath.getAtlasFrameParameterSetId(), frameIndex );
-  codec.afpsApplicationByteString( highLevelData, asps, afps );
+  codec.aspsCommonByteString( data.highLevel, asps );
+  codec.aspsApplicationByteString( data.highLevel, asps, afps );
+  codec.afpsCommonByteString( data.highLevel, context, ath.getAtlasFrameParameterSetId(), frameIndex );
+  codec.afpsApplicationByteString( data.highLevel, asps, afps );
   if ( !hls.getAtlasAdaptationParameterSetList().empty() ) {
     auto &aaps = hls.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() );
-    codec.aapsCommonByteString( highLevelData, aaps );
-    codec.aapsApplicationByteString( highLevelData, aaps );
-  }
-  const auto highLevelDigest = context.computeMD5( highLevelData.data(), highLevelData.size() );
-
-  if ( atgl.getSEI().seiIsPresent( NAL_PREFIX_ESEI, VPCC_REGISTERED ) ) {
-    auto *registered = static_cast<SEIVPCCRegistered *>( atgl.getSEI().getSei( NAL_PREFIX_ESEI, VPCC_REGISTERED ) );
-    if ( registered->getVpccPayloadType() == GS_CAMERA_MODEL_INFO ) {
-      auto *cameraInfo = static_cast<SEIGsCameraModelInfo *>( registered );
-      auto &seiData    = cameraInfo->getMD5ByteStrData();
-      if ( !seiData.empty() ) {
-        const auto digest = context.computeMD5( seiData.data(), seiData.size() );
-        logger.traceHLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\nSEI%02d-%02dMD5 = ", cameraInfo->getPayloadType(),
-             cameraInfo->getVpccPayloadType() );
-        for ( auto value : digest ) { logger.traceHLS( "%02x", value ); }
-        logger.traceHLS( "\n" );
-        seiData.clear();
-      }
-    }
+    codec.aapsCommonByteString( data.highLevel, aaps );
+    codec.aapsApplicationByteString( data.highLevel, aaps );
   }
 
-  logger.traceHLS( "AtlasFrameIndex = %zu\nHLSMD5 = ", frameIndex );
-  for ( auto value : highLevelDigest ) { logger.traceHLS( "%02x", value ); }
-  logger.traceHLS( "\n" );
-
-  struct TileRect {
-    size_t x = 0, y = 0, width = 0, height = 0;
-  };
-  std::vector<TileRect> tileRects( tileCount );
+  auto &tileRects = data.tileRects;
+  tileRects.resize( tileCount );
   if ( singleTile ) {
     tileRects[0] = { 0, 0, size_t( frameWidth ), size_t( frameHeight ) };
   } else {
@@ -356,21 +348,14 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
     }
   }
 
-  auto        &attributeInfo      = vps.getAttributeInformation( 0 );
-  const size_t attributeCount     = attributeInfo.getAttributeCount();
-  size_t attributeDimension = 0;
-  for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
-    attributeDimension = std::max<size_t>( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
-  }
-  std::vector<uint8_t> atlasData;
+  data.atlasPatchCount = atlasPatchParams.size();
   for ( size_t patchIndex = 0; patchIndex < atlasPatchParams.size(); ++patchIndex ) {
-    codec.atlasPatchCommonByteString( atlasData, patchIndex, atlasPatchParams );
-    codec.atlasPatchApplicationByteString( atlasData, patchIndex, atlasPatchParams );
+    codec.atlasPatchCommonByteString( data.atlas, patchIndex, atlasPatchParams );
+    codec.atlasPatchApplicationByteString( data.atlas, patchIndex, atlasPatchParams );
   }
-  const auto atlasDigest = context.computeMD5( atlasData.data(), atlasData.size() );
 
   // GS raw patches are never carried in auxiliary video, so every block-to-patch entry is unassigned.
-  const size_t blockSize = size_t{ 1 } << asps.getLog2PatchPackingBlockSize();
+  const size_t blockSize  = size_t{ 1 } << asps.getLog2PatchPackingBlockSize();
   const auto   blockCount = [blockSize]( size_t samples ) { return ( samples + blockSize - 1 ) / blockSize; };
   std::vector<std::vector<int64_t>>              atlasB2P( blockCount( frameHeight ),
                                                            std::vector<int64_t>( blockCount( frameWidth ), -1 ) );
@@ -379,9 +364,80 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
     tileB2P[tileIndex].assign( blockCount( tileRects[tileIndex].height ),
                                std::vector<int64_t>( blockCount( tileRects[tileIndex].width ), -1 ) );
   }
-  std::vector<uint8_t> b2pData;
-  codec.atlasBlockToPatchByteString( b2pData, atlasB2P );
-  const auto atlasB2PDigest = context.computeMD5( b2pData.data(), b2pData.size() );
+  codec.atlasBlockToPatchByteString( data.atlasB2P, atlasB2P );
+
+  data.tiles.resize( tileCount );
+  data.tilesB2P.resize( tileCount );
+  for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
+    for ( size_t patchIndex = 0; patchIndex < tilePatchParams[tileIndex].size(); ++patchIndex ) {
+      codec.tilePatchCommonByteString( data.tiles[tileIndex], tileIndex, patchIndex, tilePatchParams );
+      codec.tilePatchApplicationByteString( data.tiles[tileIndex], tileIndex, patchIndex, tilePatchParams );
+    }
+    codec.tileBlockToPatchByteString( data.tilesB2P[tileIndex], tileIndex, tileB2P );
+  }
+  return true;
+}
+
+#ifdef CONFORMANCE_TRACE
+void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
+  GSAtlasHashData data;
+  if ( !collectAtlasHashData( hls, "GS conformance trace", data ) ) { return; }
+
+  PCCContext   context;
+  auto        &vps         = hls.getVpsList().front();
+  auto        &atgl        = *data.tileLayers.front();
+  auto        &ath         = atgl.getHeader();
+  auto        &afps        = hls.getAtlasFrameParameterSet( ath.getAtlasFrameParameterSetId() );
+  auto        &asps        = hls.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  auto        &afti        = afps.getAtlasFrameTileInformationRbsp();
+  const size_t tileCount   = data.tileLayers.size();
+  const auto   frameIndex  = ath.getFrameIndex();
+  const auto   frameWidth  = asps.getFrameWidth();
+  const auto   frameHeight = asps.getFrameHeight();
+  const auto   md5         = [&context]( std::vector<uint8_t> &bytes ) {
+    return context.computeMD5( bytes.data(), bytes.size() );
+  };
+
+  if ( atgl.getSEI().seiIsPresent( NAL_PREFIX_ESEI, VPCC_REGISTERED ) ) {
+    auto *registered = static_cast<SEIVPCCRegistered *>( atgl.getSEI().getSei( NAL_PREFIX_ESEI, VPCC_REGISTERED ) );
+    if ( registered->getVpccPayloadType() == GS_CAMERA_MODEL_INFO ) {
+      auto *cameraInfo = static_cast<SEIGsCameraModelInfo *>( registered );
+      auto &seiData    = cameraInfo->getMD5ByteStrData();
+      if ( !seiData.empty() ) {
+        const auto digest = md5( seiData );
+        logger.traceHLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\nSEI%02d-%02dMD5 = ", cameraInfo->getPayloadType(),
+             cameraInfo->getVpccPayloadType() );
+        for ( auto value : digest ) { logger.traceHLS( "%02x", value ); }
+        logger.traceHLS( "\n" );
+        seiData.clear();
+      }
+    }
+  }
+
+  auto &lastLayer = hls.getAtlasTileLayerList().back();
+  if ( lastLayer.getSEI().seiIsPresent( NAL_SUFFIX_ESEI, DECODED_ATLAS_INFORMATION_HASH ) ) {
+    auto *hashSei = static_cast<SEIDecodedAtlasInformationHash *>(
+        lastLayer.getSEI().getSei( NAL_SUFFIX_ESEI, DECODED_ATLAS_INFORMATION_HASH ) );
+    auto &seiData = hashSei->getMD5ByteStrData();
+    if ( !seiData.empty() ) {
+      logger.traceHLS( "**********DECODED_ATLAS_INFORMATION_HASH_NSEI***********\nSEI%02dMD5 = ",
+                       int( hashSei->getPayloadType() ) );
+      for ( auto value : md5( seiData ) ) { logger.traceHLS( "%02x", value ); }
+      logger.traceHLS( "\n" );
+      seiData.clear();
+    }
+  }
+
+  logger.traceHLS( "AtlasFrameIndex = %zu\nHLSMD5 = ", frameIndex );
+  for ( auto value : md5( data.highLevel ) ) { logger.traceHLS( "%02x", value ); }
+  logger.traceHLS( "\n" );
+
+  auto        &attributeInfo      = vps.getAttributeInformation( 0 );
+  const size_t attributeCount     = attributeInfo.getAttributeCount();
+  size_t       attributeDimension = 0;
+  for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
+    attributeDimension = std::max<size_t>( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
+  }
 
   logger.traceAtlas(
       "AtlasFrameIndex = %zu\nAtlasFrameOrderCntVal = %zu, AtlasFrameWidthMax = %zu, AtlasFrameHeightMax = %zu, "
@@ -391,34 +447,24 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
       size_t( frameIndex ), size_t( atgl.getAtlasFrmOrderCntVal() ), size_t( frameWidth ), size_t( frameHeight ),
       size_t( vps.getAtlasId( 0 ) ), size_t( frameWidth ) * size_t( frameHeight ),
       size_t( vps.getMapCountMinus1( 0 ) ) + 1, size_t( attributeCount ), size_t( attributeDimension ),
-      size_t( afti.getNumTilesInAtlasFrameMinus1() ) + 1, atlasPatchParams.size() );
-  for ( auto value : atlasDigest ) { logger.traceAtlas( "%02x", value ); }
+      size_t( afti.getNumTilesInAtlasFrameMinus1() ) + 1, data.atlasPatchCount );
+  for ( auto value : md5( data.atlas ) ) { logger.traceAtlas( "%02x", value ); }
   logger.traceAtlas( ", Atlas B2P MD5 = " );
-  for ( auto value : atlasB2PDigest ) { logger.traceAtlas( "%02x", value ); }
+  for ( auto value : md5( data.atlasB2P ) ) { logger.traceAtlas( "%02x", value ); }
   logger.traceAtlas( "\n" );
 
   logger.traceTiles( "AtlasFrameIndex = %zu\n", size_t( frameIndex ) );
   for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
-    auto                &tileLayer = *tileLayers[tileIndex];
-    std::vector<uint8_t> tileData;
-    for ( size_t patchIndex = 0; patchIndex < tilePatchParams[tileIndex].size(); ++patchIndex ) {
-      codec.tilePatchCommonByteString( tileData, tileIndex, patchIndex, tilePatchParams );
-      codec.tilePatchApplicationByteString( tileData, tileIndex, patchIndex, tilePatchParams );
-    }
-    const auto tileDigest = context.computeMD5( tileData.data(), tileData.size() );
-    b2pData.clear();
-    codec.tileBlockToPatchByteString( b2pData, tileIndex, tileB2P );
-    const auto tileB2PDigest = context.computeMD5( b2pData.data(), b2pData.size() );
-
+    auto       &tileLayer = *data.tileLayers[tileIndex];
+    const auto &rect      = data.tileRects[tileIndex];
     logger.traceTiles(
         "TileID = %zu, AtlasFrameOrderCntVal = %zu, TileType = %d, TileOffsetX = %zu, TileOffsetY = %zu, "
         "TileWidth = %zu, TileHeight = %zu, Tile MD5 = ",
         size_t( tileLayer.getHeader().getId() ), size_t( tileLayer.getAtlasFrmOrderCntVal() ),
-        int( tileLayer.getHeader().getType() ), tileRects[tileIndex].x, tileRects[tileIndex].y,
-        tileRects[tileIndex].width, tileRects[tileIndex].height );
-    for ( auto value : tileDigest ) { logger.traceTiles( "%02x", value ); }
+        int( tileLayer.getHeader().getType() ), rect.x, rect.y, rect.width, rect.height );
+    for ( auto value : md5( data.tiles[tileIndex] ) ) { logger.traceTiles( "%02x", value ); }
     logger.traceTiles( ", Tile B2P MD5 = " );
-    for ( auto value : tileB2PDigest ) { logger.traceTiles( "%02x", value ); }
+    for ( auto value : md5( data.tilesB2P[tileIndex] ) ) { logger.traceTiles( "%02x", value ); }
     logger.traceTiles( "\n" );
   }
 }
@@ -578,6 +624,81 @@ bool generateConformancePointCloud( const PCCPointSet3                          
 }
 #endif
 }  // namespace
+
+bool PCCGSConformance::addDecodedAtlasInformationHashSei( PCCHighLevelSyntax &hls, uint8_t hashType ) {
+  if ( hashType > 2 ) {
+    std::cerr << "Unsupported decoded atlas information hash type: " << int( hashType ) << std::endl;
+    return false;
+  }
+  GSAtlasHashData data;
+  if ( !collectAtlasHashData( hls, "GS decoded atlas information hash SEI", data ) ) { return false; }
+
+  // The reader attaches suffix SEI messages to the preceding tile layer, so use the last one in bitstream order.
+  auto &sei = static_cast<SEIDecodedAtlasInformationHash &>(
+      hls.getAtlasTileLayerList().back().getSEI().addSeiSuffix( DECODED_ATLAS_INFORMATION_HASH, true ) );
+  const size_t tileCount = data.tileLayers.size();
+  sei.setCancelFlag( false );
+  sei.setPersistenceFlag( true );
+  sei.setHashType( hashType );
+  sei.setDecodedHighLevelHashPresentFlag( true );
+  sei.setDecodedAtlasHashPresentFlag( true );
+  sei.setDecodedAtlasB2pHashPresentFlag( true );
+  sei.setDecodedAtlasTilesHashPresentFlag( true );
+  sei.setDecodedAtlasTilesB2pHashPresentFlag( true );
+  sei.allocateAtlasTilesHash( tileCount );
+  size_t tileIdBits = 1;
+  while ( ( size_t{ 1 } << tileIdBits ) < tileCount ) { ++tileIdBits; }
+  sei.setTileIdLenMinus1( static_cast<uint32_t>( tileIdBits - 1 ) );
+  for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
+    sei.setTileId( tileIndex, static_cast<uint32_t>( data.tileLayers[tileIndex]->getHeader().getId() ) );
+  }
+
+  PCCContext context;
+  if ( hashType == 0 ) {
+    const auto md5 = [&context]( std::vector<uint8_t> &bytes ) {
+      return context.computeMD5( bytes.data(), bytes.size() );
+    };
+    const auto highLevel = md5( data.highLevel );
+    const auto atlas     = md5( data.atlas );
+    const auto atlasB2P  = md5( data.atlasB2P );
+    for ( size_t i = 0; i < 16; ++i ) {
+      sei.setHighLevelMd5( i, highLevel[i] );
+      sei.setAtlasMd5( i, atlas[i] );
+      sei.setAtlasB2pMd5( i, atlasB2P[i] );
+    }
+    for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
+      const auto tile    = md5( data.tiles[tileIndex] );
+      const auto tileB2P = md5( data.tilesB2P[tileIndex] );
+      for ( size_t i = 0; i < 16; ++i ) {
+        sei.setAtlasTilesMd5( tileIndex, i, tile[i] );
+        sei.setAtlasTilesB2pMd5( tileIndex, i, tileB2P[i] );
+      }
+    }
+  } else if ( hashType == 1 ) {
+    const auto crc = [&context]( std::vector<uint8_t> &bytes ) {
+      return context.computeCRC( bytes.data(), bytes.size() );
+    };
+    sei.setHighLevelCrc( crc( data.highLevel ) );
+    sei.setAtlasCrc( crc( data.atlas ) );
+    sei.setAtlasB2pCrc( crc( data.atlasB2P ) );
+    for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
+      sei.setAtlasTilesCrc( tileIndex, crc( data.tiles[tileIndex] ) );
+      sei.setAtlasTilesB2pCrc( tileIndex, crc( data.tilesB2P[tileIndex] ) );
+    }
+  } else {
+    const auto checkSum = [&context]( std::vector<uint8_t> &bytes ) {
+      return context.computeCheckSum( bytes.data(), bytes.size() );
+    };
+    sei.setHighLevelCheckSum( checkSum( data.highLevel ) );
+    sei.setAtlasCheckSum( checkSum( data.atlas ) );
+    sei.setAtlasB2pCheckSum( checkSum( data.atlasB2P ) );
+    for ( size_t tileIndex = 0; tileIndex < tileCount; ++tileIndex ) {
+      sei.setAtlasTilesCheckSum( tileIndex, checkSum( data.tiles[tileIndex] ) );
+      sei.setAtlasTilesB2pCheckSum( tileIndex, checkSum( data.tilesB2P[tileIndex] ) );
+    }
+  }
+  return true;
+}
 
 #ifdef CONFORMANCE_TRACE
 void PCCGSConformance::traceConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {

@@ -352,6 +352,10 @@ bool parseParameters( int                           argc,
       encoderParams.gsColmapFolderPath_,
       encoderParams.gsColmapFolderPath_,
       "Colmap based Base Sparse Folder containing images.txt/cameras.txt and images.bin/cameras.bin files")
+    ( "decodedAtlasInformationHash",
+      encoderParams.decodedAtlasInformationHash_,
+      encoderParams.decodedAtlasInformationHash_,
+      "Decoded atlas information hash SEI per atlas frame: 0: off, 1: MD5, 2: CRC, 3: checksum" )
     
     // Gaussian Splatting encoder parameters
     ( "gsdTransform2dPresentFlag",

@@ -119,6 +119,7 @@ int PCCDecoder::decode( PCCContext &context, PCCGroupOfFrames &reconstructs, int
 #if defined( ENABLE_TBB )
   if ( params_.nbThread_ > 0 ) { tbb::task_scheduler_init init( static_cast<int>( params_.nbThread_ ) ); }
 #endif
+  hashSeiMismatchCount_ = 0;
   createPatchFrameDataStructure( context );
   adaptationParams_.clear();
 
@@ -133,7 +134,14 @@ int PCCDecoder::decode( PCCContext &context, PCCGroupOfFrames &reconstructs, int
   decodeGeometry( dc );
   decodeAttributes( dc );
 
-  return reconstruct( dc, reconstructs );
+  const int result = reconstruct( dc, reconstructs );
+  decodedAtlasFrameCount_ += context.size();
+  if ( hashSeiMismatchCount_ > 0 ) {
+    std::cerr << "Error: decoded atlas information hash SEI mismatch in " << hashSeiMismatchCount_ << " atlas frame(s)."
+              << std::endl;
+    return -1;
+  }
+  return result;
 }
 
 void PCCDecoder::decodePackedVideo( DecoderContext &dc ) {
@@ -1033,7 +1041,7 @@ void PCCDecoder::createPatchFrameDataStructure( PCCContext &context ) {
       TRACE_PATCH( "create Hash SEI \n" );
       auto &atlu = context.getAtlasTileLayer( atglIndex );
       auto &ath  = atlu.getHeader();
-      createHashSEI( context, ath.getFrameIndex(), *sei );
+      if ( !createHashSEI( context, ath.getFrameIndex(), *sei ) ) { hashSeiMismatchCount_++; }
     }
 #ifdef CONFORMANCE_TRACE
     if ( isLastTileOfTheFrames ) { createHlsAtlasTileLogFiles( context, frameIndex ); }
@@ -1428,7 +1436,16 @@ bool PCCDecoder::compareHashSEICheckSum( uint32_t encCheckSum, uint32_t decCheck
   return equal;
 }
 
-void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedAtlasInformationHash &sei ) {
+bool PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedAtlasInformationHash &sei ) {
+  struct HashCheck {
+    const char *name;
+    size_t      matched = 0, count = 0;
+    void        add( bool equal ) {
+      count++;
+      matched += equal;
+    }
+  };
+  HashCheck checks[] = { { "HLS" }, { "atlas" }, { "atlas B2P" }, { "tiles" }, { "tiles B2P" } };
   bool                                           seiHashCancelFlag = sei.getCancelFlag();
   std::vector<PatchParams>                       atlasPatchParams;
   std::vector<std::vector<PatchParams>>          tilePatchParams;
@@ -1466,18 +1483,21 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
       TRACE_SEI( "HLS MD5: " );
       bool equal = compareHashSEIMD5( encMD5, decMD5 );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[0].add( equal );
     } else if ( sei.getHashType() == 1 ) {
       uint16_t crc = context.computeCRC( highLevelAtlasData.data(), highLevelAtlasData.size() );
       TRACE_SEI( " Derived (CRC): %d ", crc );
       TRACE_SEI( "HLS CRC: " );
       bool equal = compareHashSEICrc( crc, sei.getHighLevelCrc() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[0].add( equal );
     } else if ( sei.getHashType() == 2 ) {
       uint32_t checkSum = context.computeCheckSum( highLevelAtlasData.data(), highLevelAtlasData.size() );
       TRACE_SEI( " Derived (CheckSum): %d ", checkSum );
       TRACE_SEI( "HLS CheckSum: " );
       bool equal = compareHashSEICheckSum( checkSum, sei.getHighLevelCheckSum() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[0].add( equal );
     }
     highLevelAtlasData.clear();
   }
@@ -1516,18 +1536,21 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
       TRACE_SEI( "\n\t**sei** (MD5): " );
       bool equal = compareHashSEIMD5( encMD5, decMD5 );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[1].add( equal );
     } else if ( sei.getHashType() == 1 ) {
       uint16_t crc = context.computeCRC( atlasData.data(), atlasData.size() );
       TRACE_SEI( "\n Derived (CRC): %d", crc );
       TRACE_SEI( "Atlas CRC: " );
       bool equal = compareHashSEICrc( crc, sei.getAtlasCrc() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[1].add( equal );
     } else if ( sei.getHashType() == 2 ) {
       uint32_t checkSum = context.computeCheckSum( atlasData.data(), atlasData.size() );
       TRACE_SEI( "\n Derived (CheckSum): %d", checkSum );
       TRACE_SEI( "Atlas CheckSum: " );
       bool equal = compareHashSEICheckSum( checkSum, sei.getAtlasCheckSum() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[1].add( equal );
     }
     atlasData.clear();
   }
@@ -1548,18 +1571,21 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
       }
       equal = compareHashSEIMD5( encMD5, decMD5 );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[2].add( equal );
     } else if ( sei.getHashType() == 1 ) {
       uint16_t crc = context.computeCRC( atlasB2PData.data(), atlasB2PData.size() );
       TRACE_SEI( "\n Derived (CRC): %d ", crc );
       TRACE_SEI( "Atlas B2P CRC: " );
       bool equal = compareHashSEICrc( crc, sei.getAtlasB2pCrc() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[2].add( equal );
     } else if ( sei.getHashType() == 2 ) {
       uint32_t checkSum = context.computeCheckSum( atlasB2PData.data(), atlasB2PData.size() );
       TRACE_SEI( "\n Derived (CheckSum): %d ", checkSum );
       TRACE_SEI( "Atlas B2P CheckSum: " );
       bool equal = compareHashSEICheckSum( checkSum, sei.getAtlasB2pCheckSum() );
       TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+      checks[2].add( equal );
     }
     atlasB2PData.clear();
     TRACE_SEI( "\n" );
@@ -1569,7 +1595,7 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
   if ( !seiHashCancelFlag && sei.getDecodedAtlasTilesHashPresentFlag() ||
        sei.getDecodedAtlasTilesB2pHashPresentFlag() ) {
     size_t numTilesInPatchFrame = context[frameIndex].getNumTilesInAtlasFrame();
-    printf( "**sei** AtlasTilesHash: frame(%d) (#Tiles %zu)", frameIndex, numTilesInPatchFrame );
+    printf( "**sei** AtlasTilesHash: frame(%d) (#Tiles %zu)\n", frameIndex, numTilesInPatchFrame );
     for ( size_t tileIdx = 0; tileIdx < numTilesInPatchFrame; tileIdx++ ) {
       auto       &tile     = context[frameIndex].getTile( tileIdx );
       auto       &atlu     = context.getAtlasTileLayer( tile.getAtlIndex() );
@@ -1596,25 +1622,28 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
           }
           bool equal = compareHashSEIMD5( encMD5, decMD5 );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[3].add( equal );
         } else if ( sei.getHashType() == 1 ) {
           uint16_t crc = context.computeCRC( atlasTileData.data(), atlasTileData.size() );
           // TRACE_SEI( "\n Derived  (CRC): %d ", crc );
           TRACE_SEI( "Tile( id = %d, idx = %d ) CRC: ", tileId, tileIdx );
           bool equal = compareHashSEICrc( crc, sei.getAtlasTilesCrc( tileId ) );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[3].add( equal );
         } else if ( sei.getHashType() == 2 ) {
           uint32_t checkSum = context.computeCheckSum( atlasTileData.data(), atlasTileData.size() );
           TRACE_SEI( "\n Derived CheckSum: %d ", checkSum );
           TRACE_SEI( "Tile( id = %d, idx = %d ) CheckSum: ", tileId, tileIdx );
           bool equal = compareHashSEICheckSum( checkSum, sei.getAtlasTilesCheckSum( tileId ) );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[3].add( equal );
         }
         atlasTileData.clear();
       }
       if ( sei.getDecodedAtlasTilesB2pHashPresentFlag() ) {
         std::vector<uint8_t> tileB2PData;
         tileBlockToPatchByteString( tileB2PData, tileId, tileB2PPatchParams );
-        printf( "\n**sei** TilesBlockToPatchHash: frame(%d), tile(tileIdx %zu, tileId %zu)", frameIndex, tileIdx,
+        printf( "**sei** TilesBlockToPatchHash: frame(%d), tile(tileIdx %zu, tileId %zu)\n", frameIndex, tileIdx,
                 tileId );
         if ( sei.getHashType() == 0 ) {
           std::vector<uint8_t> encMD5( 16 ), decMD5( 16 );
@@ -1627,18 +1656,21 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
           }
           bool equal = compareHashSEIMD5( encMD5, decMD5 );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[4].add( equal );
         } else if ( sei.getHashType() == 1 ) {
           uint16_t crc = context.computeCRC( tileB2PData.data(), tileB2PData.size() );
           TRACE_SEI( "\n Derived Tile B2P CRC: %d ", crc );
           TRACE_SEI( "Tile B2P( id = %d, idx = %d ) CRC: ", tileId, tileIdx );
           bool equal = compareHashSEICrc( crc, sei.getAtlasTilesB2pCrc( tileId ) );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[4].add( equal );
         } else if ( sei.getHashType() == 2 ) {
           uint32_t checkSum = context.computeCheckSum( tileB2PData.data(), tileB2PData.size() );
           TRACE_SEI( "\n Derived Tile B2P CheckSum: %d ", checkSum );
           TRACE_SEI( "Tile( id = %d, idx = %d ) CheckSum: ", tileId, tileIdx );
           bool equal = compareHashSEICheckSum( checkSum, sei.getAtlasTilesB2pCheckSum( tileId ) );
           TRACE_SEI( " (%s) \n", equal ? "OK" : "DIFF" );
+          checks[4].add( equal );
         }
         tileB2PData.clear();
       }
@@ -1669,6 +1701,35 @@ void PCCDecoder::createHashSEI( PCCContext &context, int frameIndex, SEIDecodedA
     SEIMd5Checksum( context, temp );
   }
 #endif
+
+  const char *hashNames[] = { "MD5", "CRC", "checksum" };
+  if ( seiHashCancelFlag ) {
+    printf( "Decoded atlas information hash SEI: frame %zu: cancelled\n", decodedAtlasFrameCount_ + frameIndex );
+    return true;
+  }
+  if ( sei.getHashType() > 2 ) {
+    printf( "Decoded atlas information hash SEI: frame %zu: hash type %d is not supported, not verified\n",
+            decodedAtlasFrameCount_ + frameIndex, int( sei.getHashType() ) );
+    return true;
+  }
+  bool        allMatched = true;
+  const char *separator  = " ";
+  printf( "Decoded atlas information hash SEI: frame %zu (%s):", decodedAtlasFrameCount_ + frameIndex,
+          hashNames[sei.getHashType()] );
+  for ( auto &check : checks ) {
+    if ( check.count == 0 ) { continue; }
+    const bool matched = check.matched == check.count;
+    allMatched &= matched;
+    if ( check.count == 1 ) {
+      printf( "%s%s %s", separator, check.name, matched ? "OK" : "DIFF" );
+    } else {
+      printf( "%s%s %zu/%zu %s", separator, check.name, check.matched, check.count, matched ? "OK" : "DIFF" );
+    }
+    separator = ", ";
+  }
+  printf( "\n" );
+  fflush( stdout );
+  return allMatched;
 }
 
 void PCCDecoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex ) {

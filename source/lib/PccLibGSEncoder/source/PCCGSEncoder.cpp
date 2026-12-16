@@ -132,6 +132,11 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
     }
 #endif
   }
+  if ( params.decodedAtlasInformationHash_ > 3 ) {
+    std::cerr << "Invalid decodedAtlasInformationHash: " << params.decodedAtlasInformationHash_
+              << " (0: off, 1: MD5, 2: CRC, 3: checksum)" << std::endl;
+    return -1;
+  }
   if ( params.tierFlag_ < 0 || params.tierFlag_ > 2 ) {
     std::cerr << "Invalid GS tier_flag: " << params.tierFlag_ << std::endl;
     return -1;
@@ -207,6 +212,13 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
       std::cerr << "GS packed-map layout error: " << error.what() << std::endl;
       return -1;
     }
+  }
+
+  // The atlas syntax hashed below is final here; later steps only update VPS profile, tier and level.
+  if ( params.decodedAtlasInformationHash_ > 0 &&
+       !PCCGSConformance::addDecodedAtlasInformationHashSei(
+           hls_, static_cast<uint8_t>( params.decodedAtlasInformationHash_ - 1 ) ) ) {
+    return -1;
   }
 
 #ifdef CONFORMANCE_TRACE

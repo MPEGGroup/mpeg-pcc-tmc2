@@ -51,6 +51,23 @@ This is not an undefined level and does not establish GS profile conformance:
 D20 permits level 8.5 only for GS Still streams. Inspect the warning's measured
 limits before using the bitstream for conformance testing.
 
+## SEI messages
+
+* **GS camera model information** (V3C registered SEI, prefix ESEI on the first
+  atlas tile): `GSColmapFolderPath` points to a COLMAP sparse model with
+  `cameras.bin` and `images.bin`, or `cameras.txt` and `images.txt`. Encoding
+  fails if neither pair is present.
+* **Decoded atlas information hash** (suffix SEI after the last atlas tile of
+  every atlas frame): `decodedAtlasInformationHash` selects the hash type
+  (`0` off, `1` MD5, `2` CRC, `3` checksum). The SEI covers the high-level
+  syntax, the atlas, the atlas block-to-patch map and, per tile, the tile data
+  and tile block-to-patch map. It requires atlas tile IDs `0..N-1`.
+
+`PccAppDecoder` checks the hash SEI for every atlas frame and prints a line
+such as `Decoded atlas information hash SEI: frame 0 (MD5): HLS OK, atlas OK,
+atlas B2P OK, tiles 2/2 OK, tiles B2P 2/2 OK`. A mismatching part is reported
+as `DIFF`, and the decoder then exits with a non-zero status.
+
 ## Automatic packed-map dimensions
 
 `automaticPackedMaps=1` assigns packed geometry (when enabled), followed by
