@@ -266,10 +266,6 @@ std::vector<uint8_t> PCCPointSet3::computeChecksum( bool reorderPoints ) {
     PCCPointSet3 reorderPointCloud;
     if ( withColors_ ) { reorderPointCloud.addColors(); }
     if ( withReflectances_ ) { reorderPointCloud.addReflectances(); }
-    if ( withSphericalHarmonics_ ) { reorderPointCloud.addSphericalHarmonics(); }
-    if ( withRotations_ ) { reorderPointCloud.addRotations(); }
-    if ( withScales_ ) { reorderPointCloud.addScales(); }
-    if ( withOpacities_ ) { reorderPointCloud.addOpacities(); }
     reorder( reorderPointCloud, true );
     return reorderPointCloud.computeMd5();
   }

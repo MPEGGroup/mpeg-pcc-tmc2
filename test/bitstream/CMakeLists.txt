@@ -138,3 +138,11 @@ target_include_directories(
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include)
 target_link_libraries(test_decoded_hash_bytes PRIVATE PccLibCommon)
 add_test(NAME decoded_hash_bytes COMMAND test_decoded_hash_bytes)
+
+add_executable(test_point_set_checksum point_set_checksum.cpp)
+target_include_directories(
+  test_point_set_checksum PRIVATE
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibCommon/include
+  ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamCommon/include)
+target_link_libraries(test_point_set_checksum PRIVATE PccLibCommon)
+add_test(NAME point_set_checksum COMMAND test_point_set_checksum)
