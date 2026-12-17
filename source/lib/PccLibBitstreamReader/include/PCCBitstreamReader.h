@@ -220,7 +220,7 @@ class PCCBitstreamReader {
                                              PCCBitstream                  &bitstream );
 
   // 8.3.6.3	Atlas adaptation parameter set RBSP syntax
-  void atlasAdaptationParameterSetRbsp( AtlasAdaptationParameterSetRbsp &aaps, PCCBitstream &bitstream );
+  void atlasAdaptationParameterSetRbsp( AtlasAdaptationParameterSetRbsp &aaps, PCCBitstream &bitstream, bool recGs = false );
 
   // 8.3.6.4  Supplemental enhancement information Rbsp
   void seiRbsp( PCCHighLevelSyntax &syntax, PCCBitstream &bitstream, NalUnitType nalUnitType, PCCSEI &sei );
@@ -419,7 +419,7 @@ class PCCBitstreamReader {
   // H.8.3.6.3.3	Atlas camera parameters syntax
   static void atlasCameraParameters( PCCBitstream &bitstream, AtlasCameraParameters &acp );
   // H.8.3.6.3.4	AAPS V-PCC GS extension syntax
-  static void aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccGsExtension &ext );
+  static void aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccGsExtension &ext, bool recGs = false );
   // H.8.3.6.3.5	Gaussian splat dequantization syntax
   static void gsDequantization( PCCBitstream &bitstream, GsDequantization &gsd );
   // H.8.3.6.3.6	Gaussian splat spherical harmonics property syntax

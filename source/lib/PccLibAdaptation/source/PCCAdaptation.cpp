@@ -49,6 +49,7 @@
 #include <limits>
 #include <vector>
 #include <sstream>
+#include <stdexcept>
 
 namespace pcc {
 
@@ -70,6 +71,12 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
   PCCAdaptationParameters params;
   auto &ext = aaps.getAapsVpccGsExtension();
   auto &dequant = ext.getGsDequantization();
+  size_t shComponents = 0;
+  for ( size_t band = 0; band < dequant.getShNumLvl(); ++band ) { shComponents += dequant.getShNumChan( band ); }
+  if ( shComponents > kMaxShComponentCount || shComponents % 3 != 0 ) {
+    throw std::invalid_argument( "Unsupported spherical harmonics component count in adaptation parameters" );
+  }
+  params.shCoefficientCount_ = shComponents / 3;
   if ( ext.getDequantizationPresentFlag() && dequant.getDequantizationType() == 0 ) {
     params.positionBitDepth_ = asps.getGeometry3dBitdepthMinus1() + 1;
     params.enableOpacityQuantization_ = dequant.getOpacityPresentFlag();
@@ -97,13 +104,13 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
       }
     }
     if ( params.enableShQuantization_ ) {
-      params.shCoefficientCount_ = dequant.getShNumLvl();
-      for ( size_t level = 0; level < params.shCoefficientCount_; ++level ) {
-        for ( size_t channel = 0; channel < 3; ++channel ) {
+      size_t component = 0;
+      for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) {
+        for ( size_t channel = 0; channel < dequant.getShNumChan( level ); ++channel, ++component ) {
           const size_t rangeLevel = dequant.getShSameMinMaxFlag() ? 0 : level;
           const size_t rangeChannel = dequant.getShSameMinMaxFlag() ? 0 : channel;
-          params.computedShMin_[level][channel] = dequant.getMinSh( rangeLevel, rangeChannel );
-          params.computedShMax_[level][channel] = dequant.getMaxSh( rangeLevel, rangeChannel );
+          params.computedShMin_[component / 3][component % 3] = dequant.getMinSh( rangeLevel, rangeChannel );
+          params.computedShMax_[component / 3][component % 3] = dequant.getMaxSh( rangeLevel, rangeChannel );
           const bool sharedCount = dequant.getShMultipleRegionsEnableFlag() && dequant.getShSameNumRegionMius1Flag();
           const size_t regionCount = dequant.getShMultipleRegionsEnableFlag() ?
               dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level, sharedCount ? 0 : channel ) : 0;

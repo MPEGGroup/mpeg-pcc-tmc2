@@ -330,6 +330,23 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
   ext.setDequantizationPresentFlag( true );
   ext.setShPropertyPresentFlag( true );
   auto &dequant = ext.getGsDequantization();
+  if ( adaptationParams.shCoefficientCount_ > kMaxShCoefficientCount ) {
+    throw std::invalid_argument( "RecGS supports at most 16 spherical harmonics coefficients" );
+  }
+  size_t remainingCoefficients = adaptationParams.shCoefficientCount_;
+  size_t bandCount = 0;
+  while ( remainingCoefficients > 0 ) {
+    const size_t count = std::min( remainingCoefficients, 2 * bandCount + 1 );
+    remainingCoefficients -= count;
+    ++bandCount;
+  }
+  dequant.setShNumLvl( bandCount );
+  remainingCoefficients = adaptationParams.shCoefficientCount_;
+  for ( size_t band = 0; band < bandCount; ++band ) {
+    const size_t count = std::min( remainingCoefficients, 2 * band + 1 );
+    dequant.setShNumChan( band, 3 * count );
+    remainingCoefficients -= count;
+  }
   // Position dequantization parameters
   dequant.setDequantizationType( 0 );  // All other values are reserved.
   if ( adaptationParams.enablePositionQuantization_ ) {
@@ -365,7 +382,7 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
     }
   }
 
-  if ( adaptationParams.enableShQuantization_ ) {
+  if ( adaptationParams.enableShQuantization_ && adaptationParams.shCoefficientCount_ != 0 ) {
     dequant.setShPresentFlag( true );
     dequant.setShMultipleRegionsEnableFlag( adaptationParams.enableShNonUniformQuantization_ );
 
@@ -439,17 +456,16 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
       if ( !sameMinMax ) break;
     }
     dequant.setShSameMinMaxFlag( sameMinMax );
-    dequant.setShNumLvl( adaptationParams.shCoefficientCount_ );
     int tpOffset = 0;
     int ssOffset = 0;
-    for ( size_t i = 0; i < adaptationParams.shCoefficientCount_; i++ ) {
-      dequant.setShNumChan( i, 3 );
-      for ( size_t j = 0; j < 3; j++ ) {
-        dequant.setMinSh( i, j, adaptationParams.computedShMin_[i][j] );
-        dequant.setMaxSh( i, j, adaptationParams.computedShMax_[i][j] );
+    size_t component = 0;
+    for ( size_t i = 0; i < bandCount; i++ ) {
+      for ( size_t j = 0; j < dequant.getShNumChan( i ); j++, component++ ) {
+        dequant.setMinSh( i, j, adaptationParams.computedShMin_[component / 3][component % 3] );
+        dequant.setMaxSh( i, j, adaptationParams.computedShMax_[component / 3][component % 3] );
 
         if ( adaptationParams.enableShNonUniformQuantization_ ) {
-          int idx = i * 3 + j;
+          int idx = component;
           int M   = adaptationParams.shNumRegionsMinus1_[idx];
           dequant.setNumQuantRegionsMinus1( i, j, M );
           for ( int m = 0; m < M; m++ ) {
@@ -587,8 +603,8 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
   ext.setAdaptiveQuantizationEnableFlag( adaptationParams.enableAdaptiveShQuantization_ );
 
   auto &shProp = ext.getGsShProperty();
-  shProp.setShExplicitMappingFlag( adaptationParams.shExplicitMappingFlag_ );
-  if ( adaptationParams.shExplicitMappingFlag_ == 1 ) {
+  shProp.setShExplicitMappingFlag( adaptationParams.shCoefficientCount_ != 0 && adaptationParams.shExplicitMappingFlag_ );
+  if ( shProp.getShExplicitMappingFlag() ) {
     int tableSize;
     if ( adaptationParams.enableShDimensionReduction_ ) {
       int totalRetained = adaptationParams.shTotalRetainedComponents_;

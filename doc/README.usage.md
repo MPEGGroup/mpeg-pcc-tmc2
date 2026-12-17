@@ -36,6 +36,11 @@ This also applies to list parameters given as comma-separated integers
 replaces the whole list instead of being appended to it. Spaces after the
 commas are allowed; empty or non-integer entries are rejected with an error.
 
+For RecGS, spherical-harmonic coefficients are signalled in up to four bands.
+Fully populated bands contain 3, 9, 15, and 21 components respectively.
+Older RecGS streams that signalled one band per coefficient and exceed four
+bands are nonconforming and are rejected by the decoder.
+
 
 
 Common test condition configurations

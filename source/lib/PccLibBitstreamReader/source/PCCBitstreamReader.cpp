@@ -1190,7 +1190,8 @@ void PCCBitstreamReader::atlasFrameTileInformationRbsp( AtlasFrameTileInformatio
 
 // 8.3.6.3 Atlas adaptation parameter set RBSP syntax
 void PCCBitstreamReader::atlasAdaptationParameterSetRbsp( AtlasAdaptationParameterSetRbsp &aaps,
-                                                          PCCBitstream                    &bitstream ) {
+                                                          PCCBitstream                    &bitstream,
+                                                          bool                             recGs ) {
   TRACE_BITSTREAM( "%s \n", __func__ );
   aaps.setAtlasAdaptationParameterSetId( bitstream.readUvlc() );  // ue(v)
   aaps.setExtensionFlag( bitstream.read( 1 ) );                   // u(1)
@@ -1200,7 +1201,7 @@ void PCCBitstreamReader::atlasAdaptationParameterSetRbsp( AtlasAdaptationParamet
     aaps.setExtension6Bits( bitstream.read( 6 ) );       // u(6)
   }
   if ( aaps.getVpccExtensionFlag() ) { aapsVpccExtension( bitstream, aaps.getAapsVpccExtension() ); }
-  if ( aaps.getVpccGsExtensionFlag() ) { aapsVpccGsExtension( bitstream, aaps.getAapsVpccGsExtension() ); }
+  if ( aaps.getVpccGsExtensionFlag() ) { aapsVpccGsExtension( bitstream, aaps.getAapsVpccGsExtension(), recGs ); }
   if ( aaps.getExtension6Bits() ) {
     while ( moreRbspData( bitstream ) ) { bitstream.read( 1 ); }  // u(1)
   }
@@ -1918,7 +1919,10 @@ void PCCBitstreamReader::sampleStreamNalUnit( PCCHighLevelSyntax  &syntax,
   switch ( nalu.getType() ) {
     case NAL_ASPS: atlasSequenceParameterSetRbsp( syntax.addAtlasSequenceParameterSet(), syntax, ssnuBitstream ); break;
     case NAL_AFPS: atlasFrameParameterSetRbsp( syntax.addAtlasFrameParameterSet(), syntax, ssnuBitstream ); break;
-    case NAL_AAPS: atlasAdaptationParameterSetRbsp( syntax.addAtlasAdaptationParameterSet(), ssnuBitstream ); break;
+    case NAL_AAPS:
+      atlasAdaptationParameterSetRbsp( syntax.addAtlasAdaptationParameterSet(), ssnuBitstream,
+                                       syntax.getVps().getProfileTierLevel().getProfileReconstructionIdc() == 3 );
+      break;
     case NAL_TRAIL_N:
     case NAL_TRAIL_R:
     case NAL_TSA_N:
@@ -2862,20 +2866,28 @@ void PCCBitstreamReader::atlasCameraParameters( PCCBitstream &bitstream, AtlasCa
 }
 
 // H.8.3.6.3.4	AAPS V-PCC GS extension syntax
-void PCCBitstreamReader::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccGsExtension &ext ) {
+void PCCBitstreamReader::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccGsExtension &ext, bool recGs ) {
   TRACE_BITSTREAM_IN( "%s \n", __func__ );
   int      value;
   uint32_t numShCoeffs( 0 ), numShComps( 0 );
   auto    &dequant = ext.getGsDequantization();
   READ_UVLC_DESC( value, "ShNumLvl" );
+  if ( value < 0 || value > 16 || ( recGs && value > 4 ) ) {
+    std::cerr << "Error: invalid spherical harmonics band count " << value
+              << ( recGs ? " for RecGS (maximum 4)." : " (maximum 16)." ) << std::endl;
+    exit( EXIT_FAILURE );
+  }
   dequant.setShNumLvl( value );
   for ( int i = 0; i < dequant.getShNumLvl(); i++ ) {
     READ_UVLC_DESC( value, "ShNumChan" );
+    if ( value < 0 || value > 3 * ( 2 * i + 1 ) || value % 3 != 0 ) {
+      std::cerr << "Error: invalid spherical harmonics channel count " << value << " in band " << i << "." << std::endl;
+      exit( EXIT_FAILURE );
+    }
     dequant.setShNumChan( i, value );
     numShComps += dequant.getShNumChan( i );
   }
   numShCoeffs = numShComps / 3;
-  if ( numShCoeffs == 0 ) { numShCoeffs = 16; }
 
   READ_CODE_DESC( value, 1, "aaps_vpcc_gs_dequantization_present_flag" );
   ext.setDequantizationPresentFlag( value );  // u(1)
@@ -3101,6 +3113,16 @@ void PCCBitstreamReader::gsDequantization( PCCBitstream &bitstream, GsDequantiza
       }
       READ_CODE_DESC( value, 1, "ShSameMinMaxFlag" );
       gsd.setShSameMinMaxFlag( value );
+      if ( gsd.getShNumLvl() > 0 && gsd.getShNumChan( 0 ) == 0 &&
+           ( gsd.getShSameMinMaxFlag() ||
+             ( gsd.getShMultipleRegionsEnableFlag() && gsd.getShSameNumRegionMius1Flag() ) ) ) {
+        for ( uint32_t i = 1; i < gsd.getShNumLvl(); ++i ) {
+          if ( gsd.getShNumChan( i ) != 0 ) {
+            std::cerr << "Error: shared SH dequantization parameters require a channel in band 0." << std::endl;
+            exit( EXIT_FAILURE );
+          }
+        }
+      }
       for ( int i = 0; i < gsd.getShNumLvl(); i++ ) {
         for ( int c = 0; c < gsd.getShNumChan( i ); c++ ) {
           if ( !gsd.getShSameMinMaxFlag() || ( ( i == 0 ) && ( c == 0 ) ) ) {

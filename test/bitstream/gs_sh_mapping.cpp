@@ -397,8 +397,8 @@ static bool testAapsPrediction() {
   source.setPredEnableFlag( true );
   auto &dequant = source.getGsDequantization();
   dequant.setShNumLvl( 2 );
-  dequant.setShNumChan( 0, 2 );
-  dequant.setShNumChan( 1, 4 );
+  dequant.setShNumChan( 0, 3 );
+  dequant.setShNumChan( 1, 3 );
   auto &prediction = source.getGsPrediction();
   prediction.setShNumComponents( 6 );
   prediction.setUsePredictionFlag( 0, true );
@@ -422,8 +422,9 @@ static bool testLargeAapsCounts() {
     AapsVpccGsExtension source;
     source.setDequantizationPresentFlag( true );
     auto &dequant = source.getGsDequantization();
-    dequant.setShNumLvl( manyBands ? 256 : 1 );
-    if ( !manyBands ) dequant.setShNumChan( 0, 256 );
+    dequant.setShNumLvl( manyBands ? 16 : 1 );
+    if ( manyBands ) dequant.setShNumChan( 15, 93 );
+    else dequant.setShNumChan( 0, 3 );
     PCCBitstream bitstream;
     PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
     appendBits( bitstream, "10110" );
@@ -431,12 +432,51 @@ static bool testLargeAapsCounts() {
     AapsVpccGsExtension decoded;
     PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
     auto &counts = decoded.getGsDequantization();
-    if ( !check( counts.getShNumLvl() == ( manyBands ? 256u : 1u ) &&
-                     ( manyBands || counts.getShNumChan( 0 ) == 256 ) && bitstream.read( 5 ) == 22,
-                 "AAPS SH counts were truncated" ) )
+    if ( !check( counts.getShNumLvl() == ( manyBands ? 16u : 1u ) &&
+                     counts.getShNumChan( manyBands ? 15 : 0 ) == ( manyBands ? 93u : 3u ) &&
+                     bitstream.read( 5 ) == 22,
+                 "AAPS SH counts or alignment were incorrect" ) )
       return false;
   }
   return true;
+}
+
+static bool testGeneralProfileBands() {
+  AapsVpccGsExtension source;
+  auto &bands = source.getGsDequantization();
+  bands.setShNumLvl( 5 );
+  for ( int i = 0; i < 5; ++i ) { bands.setShNumChan( i, 3 ); }
+  PCCBitstream bits;
+  PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
+  bits.write( 22, 5 );
+  bits.beginning();
+  AapsVpccGsExtension decoded;
+  PCCBitstreamReader::aapsVpccGsExtension( bits, decoded );
+  return check( decoded.getGsDequantization().getShNumLvl() == 5 && bits.read( 5 ) == 22,
+                "General profile band count was rejected" );
+}
+
+static bool testEmptyFirstBand() {
+  AapsVpccGsExtension source;
+  source.setDequantizationPresentFlag( true );
+  auto &bands = source.getGsDequantization();
+  bands.setShNumLvl( 2 );
+  bands.setShNumChan( 0, 0 );
+  bands.setShNumChan( 1, 3 );
+  bands.setShPresentFlag( true );
+  for ( int channel = 0; channel < 3; ++channel ) {
+    bands.setMinSh( 1, channel, channel + 1 );
+    bands.setMaxSh( 1, channel, channel + 10 );
+  }
+  PCCBitstream bits;
+  PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
+  bits.write( 22, 5 );
+  bits.beginning();
+  AapsVpccGsExtension decoded;
+  PCCBitstreamReader::aapsVpccGsExtension( bits, decoded, true );
+  return check( decoded.getGsDequantization().getShNumChan( 0 ) == 0 &&
+                    decoded.getGsDequantization().getMinSh( 1, 2 ) == 3 && bits.read( 5 ) == 22,
+                "Empty first SH band was not decoded correctly" );
 }
 
 static bool testLargeTransform() {
@@ -694,12 +734,39 @@ int main( int argc, char **argv ) {
       input.read( 6 );
       AapsVpccGsExtension extension;
       PCCBitstreamReader::aapsVpccGsExtension( input, extension );
+    } else if ( std::string( argv[1] ) == "shared-empty-reader" || std::string( argv[1] ) == "shared-empty-writer" ) {
+      GsDequantization dequant;
+      dequant.setShNumLvl( 2 );
+      dequant.setShNumChan( 0, 0 );
+      dequant.setShNumChan( 1, 3 );
+      if ( std::string( argv[1] ) == "shared-empty-writer" ) {
+        dequant.setShPresentFlag( true );
+        dequant.setShSameMinMaxFlag( true );
+        PCCBitstreamWriter::gsDequantization( bitstream, dequant );
+      } else {
+        bitstream.writeUvlc( 0 );
+        for ( int i = 0; i < 6; ++i ) { bitstream.writeFloat( 0 ); }
+        appendBits( bitstream, "000101" );
+        bitstream.beginning();
+        PCCBitstreamReader::gsDequantization( bitstream, dequant );
+      }
+    } else if ( std::string( argv[1] ) == "bands-recgs" || std::string( argv[1] ) == "bands-general" ||
+                std::string( argv[1] ) == "channels-limit" || std::string( argv[1] ) == "channels-multiple" ) {
+      const std::string mode = argv[1];
+      bitstream.writeUvlc( mode == "bands-recgs" ? 5 : mode == "bands-general" ? 17 : 1 );
+      if ( mode == "channels-limit" || mode == "channels-multiple" ) {
+        bitstream.writeUvlc( mode == "channels-limit" ? 6 : 2 );
+      }
+      bitstream.beginning();
+      AapsVpccGsExtension extension;
+      PCCBitstreamReader::aapsVpccGsExtension( bitstream, extension, mode == "bands-recgs" );
     } else {
       return 2;
     }
     return 0;
   }
 
+  if ( !testGeneralProfileBands() || !testEmptyFirstBand() ) return 1;
   const std::vector<TestCase> cases = {
       { 1, { 0 }, "1" },
       { 3,

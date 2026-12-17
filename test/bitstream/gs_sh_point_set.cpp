@@ -311,8 +311,9 @@ static bool testConformanceDequantizationParameters() {
   auto &dequant = ext.getGsDequantization();
   dequant.setDequantizationType( 0 );
   dequant.setShPresentFlag( true );
-  dequant.setShNumLvl( 1 );
+  dequant.setShNumLvl( 2 );
   dequant.setShNumChan( 0, 3 );
+  dequant.setShNumChan( 1, 9 );
   dequant.setShSameMinMaxFlag( false );
   dequant.setShMultipleRegionsEnableFlag( true );
   dequant.setShSameNumRegionMius1Flag( false );
@@ -328,9 +329,20 @@ static bool testConformanceDequantizationParameters() {
     dequant.setScaleQuantRegionTransitionPoint( channel, 0, 20 );
     dequant.setScaleRegionStepSize( channel, 0, 0.5f );
   }
+  for ( int channel = 0; channel < 9; ++channel ) {
+    dequant.setMinSh( 1, channel, channel + 10 );
+    dequant.setMaxSh( 1, channel, channel + 110 );
+    dequant.setNumQuantRegionsMinus1( 1, channel, 1 );
+    dequant.setQuantRegionTransitionPoint( 1, channel, 0, channel + 20 );
+    dequant.setRegionStepSize( 1, channel, 0, channel + 3.0f );
+  }
   const auto params = PCCAdaptation::deriveParameters( aaps, asps, attributes );
-  return check( params.encodeLinearOpacity_ &&
-                    params.shStepSizes_ == std::vector<double>( { 2.5, -1, 2.5, -1, 2.5, -1 } ) &&
+  ext.setDequantizationPresentFlag( false );
+  const auto withoutDequantization = PCCAdaptation::deriveParameters( aaps, asps, attributes );
+  return check( withoutDequantization.shCoefficientCount_ == 4 && params.encodeLinearOpacity_ &&
+                    params.shCoefficientCount_ == 4 && params.computedShMin_[3][2] == 18 &&
+                    params.shStepSizes_ == std::vector<double>( { 2.5, -1, 2.5, -1, 2.5, -1,
+                      3, -1, 4, -1, 5, -1, 6, -1, 7, -1, 8, -1, 9, -1, 10, -1, 11, -1 } ) &&
                     params.scaleStepSizes_ == std::vector<double>( { 0.5, -1, 0.5, -1, 0.5, -1 } ),
                 "Conformance adaptation read unsignalled final-region steps or omitted linear opacity" );
 }
@@ -780,6 +792,11 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
   header.setAtlasFrameParameterSetId( 0 );
 
   PCCDecoder decoder;
+#ifdef CONFORMANCE_TRACE
+  PCCLogger logger;
+  for ( int type = 0; type < LOG_ERROR; ++type ) { logger.disable( static_cast<PCCLoggerType>( type ) ); }
+  decoder.setLogger( logger );
+#endif
   PCCGroupOfFrames frames;
   if ( !check( decoder.ReconstructIdc3( context, frames, 0 ) == 0, "GS decoder setup failed" ) ) return false;
   const auto &params = decoder.getAdaptationParams( 0 );
@@ -806,6 +823,39 @@ static bool testDecoderShFlags( bool mappingPresent, bool dequantPresent, bool s
       return false;
   }
   return true;
+}
+
+static bool testDecoderZeroShBands() {
+  PCCContext context;
+  context.resizeAtlas( 1 );
+  context.setAtlasIndex( 0 );
+  context.getAtlas( 0 ).resize( 1 );
+  context.getFrame( 0 ).setNumTilesInAtlasFrame( 0 );
+  context.allocateAtlasHLS( 1 );
+  auto &vps = context.addV3CParameterSet( 0 );
+  context.setActiveVpsId( 0 );
+  vps.allocateAtlas();
+  vps.getAttributeInformation( 0 ).setAttributeCount( 0 );
+  auto &asps = context.addAtlasSequenceParameterSet( 0 );
+  asps.setRawPatchEnabledFlag( true );
+  context.addAtlasFrameParameterSet( 0 ).setAtlasSequenceParameterSetId( 0 );
+  auto &ext = context.addAtlasAdaptationParameterSet( 0 ).getAapsVpccGsExtension();
+  ext.setDequantizationPresentFlag( true );
+  ext.getGsDequantization().setShPresentFlag( true );
+  auto &header = context.addAtlasTileLayer( 0, 0 ).getHeader();
+  header.setAtlasAdaptationParameterSetId( 0 );
+  header.setAtlasFrameParameterSetId( 0 );
+  PCCDecoder decoder;
+#ifdef CONFORMANCE_TRACE
+  PCCLogger logger;
+  for ( int type = 0; type < LOG_ERROR; ++type ) { logger.disable( static_cast<PCCLoggerType>( type ) ); }
+  decoder.setLogger( logger );
+#endif
+  PCCGroupOfFrames frames;
+  return check( decoder.ReconstructIdc3( context, frames, 0 ) == 0 &&
+                    decoder.getAdaptationParams( 0 ).shCoefficientCount_ == 0 &&
+                    !frames[0].hasSphericalHarmonics(),
+                "Zero SH bands produced spherical harmonics components" );
 }
 
 static bool testPackedRegionExpansion() {
@@ -886,7 +936,7 @@ int main( int argc, char *argv[] ) {
       for ( bool prediction : { false, true } )
         for ( bool transform : { false, true } )
           if ( !testInverseShFlags( dequant, mapping, prediction, transform ) ) return 1;
-  if ( !testUngroupedDimensionReduction() || !testReductionDcRoundTrip( false ) ||
+  if ( !testDecoderZeroShBands() || !testUngroupedDimensionReduction() || !testReductionDcRoundTrip( false ) ||
        !testReductionDcRoundTrip( true ) || !testInverseDimensionReduction( false ) || !testInverseDimensionReduction( true ) ||
        !testInverseKlt( false, false ) || !testInverseKlt( true, false ) || !testInverseKlt( false, true ) ||
        !testForwardKltScaling() || !testDefaultMappingWithoutDequantization() || !testDefaultShTransform() )

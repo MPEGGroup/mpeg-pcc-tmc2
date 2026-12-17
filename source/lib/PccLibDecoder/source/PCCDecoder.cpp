@@ -2273,7 +2273,7 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
         std::cerr << "Error: unsupported number of spherical harmonics components: " << numShComponents << std::endl;
         return -1;
       }
-      if ( numShComponents != 0 ) { adaptationParams.shCoefficientCount_ = numShComponents / 3; }
+      adaptationParams.shCoefficientCount_ = numShComponents / 3;
 
       auto &pointCloud = reconstructs[frameIdx];
       // geometry from video
@@ -2281,12 +2281,18 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
 
       // TODO: do that based on attribute information
       pointCloud.addOpacities();
-      pointCloud.addSphericalHarmonics();
-      if ( numShComponents != 0 ) { pointCloud.setSphericalHarmonicsCount( adaptationParams.shCoefficientCount_ ); }
+      if ( numShComponents != 0 ) {
+        pointCloud.addSphericalHarmonics();
+        pointCloud.setSphericalHarmonicsCount( adaptationParams.shCoefficientCount_ );
+      }
       pointCloud.addScales();
       pointCloud.addRotations();
 
       for ( int attrIndex = 0; attrIndex < ai.getAttributeCount(); attrIndex++ ) {
+        if ( ai.getAttributeTypeId( attrIndex ) == ATTR_SPHERICAL_HARMONICS && numShComponents == 0 ) {
+          std::cerr << "Error: spherical harmonics attribute has no signaled components." << std::endl;
+          return -1;
+        }
         int attributeDimensionPartitions = ai.getAttributeDimensionPartitionsMinus1( attrIndex ) + 1;
         for ( int attrPartitionIndex = 0; attrPartitionIndex < attributeDimensionPartitions; attrPartitionIndex++ ) {
           std::cout << "generateRawPointsAttributefromVideo attrIndex = " << attrIndex
@@ -2340,10 +2346,6 @@ int PCCDecoder::ReconstructIdc3( PCCContext &context, PCCGroupOfFrames &reconstr
           }
 
           if ( adaptationParams.enableShQuantization_ ) {
-            if ( numShComponents == 0 ) {
-              std::cerr << "Error: SH dequantization requires at least one component." << std::endl;
-              return -1;
-            }
             loadShDequantizationParameters( dequant, adaptationParams );
           }
 

@@ -116,7 +116,7 @@ static bool testZeroShTransformGuard() {
     PCCAdaptationParameters adaptation;
     adaptation.gsdTransform2dPresentFlag_ = true;
     adaptation.enableShQuantization_ = quantization;
-    adaptation.shCoefficientCount_ = quantization ? 0 : 1;
+    adaptation.shCoefficientCount_ = 0;
     PCCGSHlsBuilder builder;
     try {
       builder.replaceAtlasAapsHls( hls, params, adaptation );
@@ -142,9 +142,70 @@ static bool testZeroShTransformGuard() {
     builder.replaceAtlasAapsHls( hls, params, adaptation );
     auto &ext = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
     if ( !check( ext.getTransform2DPresentFlag() == transform &&
-                     ext.getGsDequantization().getShNumLvl() == ( transform ? 1u : 0u ),
-                 "Valid SH transform or zero-count configuration changed" ) )
+                     ext.getGsDequantization().getShNumLvl() == 1u,
+                 "Valid SH transform or coefficient count changed" ) )
       return false;
+  }
+  return true;
+}
+
+static bool testShBands() {
+  for ( size_t count : { 0u, 1u, 2u, 4u, 5u, 9u, 10u, 15u, 16u } ) {
+    for ( int mode : { 0, 1, 2 } ) {
+      const bool quantization = mode != 0;
+      PCCHighLevelSyntax hls;
+      hls.allocateAtlasHLS( 1 );
+      PCCGSEncoderParameters params;
+      PCCAdaptationParameters adaptation;
+      adaptation.shCoefficientCount_ = count;
+      adaptation.enableShQuantization_ = quantization;
+      adaptation.enableShNonUniformQuantization_ = mode == 2 && count != 0;
+      for ( size_t i = 0; i < count; ++i ) {
+        for ( size_t c = 0; c < 3; ++c ) {
+          adaptation.computedShMin_[i][c] = -static_cast<double>( 3 * i + c + 1 );
+          adaptation.computedShMax_[i][c] = static_cast<double>( 3 * i + c + 1 );
+          if ( mode == 2 ) {
+            adaptation.shNumRegionsMinus1_.push_back( 1 );
+            adaptation.shTransitionPoints_.push_back( 3 * i + c + 1 );
+            adaptation.shStepSizes_.push_back( 3 * i + c + 0.5 );
+            adaptation.shStepSizes_.push_back( -1 );
+          }
+        }
+      }
+      PCCGSHlsBuilder builder;
+      builder.replaceAtlasAapsHls( hls, params, adaptation );
+      auto &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+      PCCBitstream bits;
+      PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
+      bits.write( 22, 5 );
+      bits.beginning();
+      AapsVpccGsExtension decoded;
+      PCCBitstreamReader::aapsVpccGsExtension( bits, decoded, true );
+      auto &bands = decoded.getGsDequantization();
+      size_t remaining = count;
+      size_t component = 0;
+      size_t band = 0;
+      while ( remaining != 0 ) {
+        const size_t coeffs = std::min( remaining, 2 * band + 1 );
+        if ( !check( band < bands.getShNumLvl() && bands.getShNumChan( band ) == 3 * coeffs,
+                     "Incorrect SH band count or channel count" ) ) return false;
+        for ( size_t c = 0; c < 3 * coeffs; ++c, ++component ) {
+          if ( quantization &&
+               !check( bands.getMinSh( band, c ) == -static_cast<float>( component + 1 ) &&
+                           bands.getMaxSh( band, c ) == static_cast<float>( component + 1 ),
+                       "SH band parameters lost component order" ) ) return false;
+          if ( mode == 2 &&
+               !check( bands.getNumQuantRegionsMinus1( band, c ) == 1 &&
+                           bands.getQuantRegionTransitionPoint( band, c, 0 ) == component + 1 &&
+                           bands.getRegionStepSize( band, c, 0 ) == component + 0.5f,
+                       "SH nonuniform quantization parameters lost component order" ) ) return false;
+        }
+        remaining -= coeffs;
+        ++band;
+      }
+      if ( !check( bands.getShNumLvl() == band && bits.read( 5 ) == 22,
+                   "SH band syntax round trip failed" ) ) return false;
+    }
   }
   return true;
 }
@@ -302,7 +363,7 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
 int main() {
   if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
        !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
-       !testZeroShTransformGuard() || !testKltSignaling() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
+       !testZeroShTransformGuard() || !testShBands() || !testKltSignaling() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
     return 1;
   for ( uint32_t method : { 0u, 1u } ) {
     if ( !testReconstruction( 0, method, 3 ) || !testReconstruction( 1, method, 5 ) ||

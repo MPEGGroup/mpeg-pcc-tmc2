@@ -7,7 +7,8 @@ target_include_directories(
 target_link_libraries(test_gs_sh_mapping PRIVATE PccLibBitstreamReader PccLibBitstreamWriter)
 
 add_test(NAME gs_sh_mapping COMMAND test_gs_sh_mapping)
-foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated reserved-length-truncated reserved-length-overflow)
+foreach(mode IN ITEMS zero-reader zero-writer reserved-writer reserved-truncated reserved-length-truncated reserved-length-overflow
+                      bands-recgs bands-general channels-limit channels-multiple shared-empty-reader shared-empty-writer)
   add_test(
     NAME gs_sh_mapping_${mode}
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:test_gs_sh_mapping> -DMODE=${mode}

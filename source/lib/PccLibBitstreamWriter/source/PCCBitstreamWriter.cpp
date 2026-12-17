@@ -2898,6 +2898,17 @@ void PCCBitstreamWriter::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
   uint32_t numShCoeffs( 0 ), numShComps( 0 );
   auto &dequant   = ext.getGsDequantization();
   int   numLevels = dequant.getShNumLvl();
+  if ( numLevels > 16 ) {
+    std::cerr << "Error: spherical harmonics band count exceeds 16." << std::endl;
+    exit( EXIT_FAILURE );
+  }
+  for ( int i = 0; i < numLevels; i++ ) {
+    const auto count = dequant.getShNumChan( i );
+    if ( count > static_cast<uint32_t>( 3 * ( 2 * i + 1 ) ) || count % 3 != 0 ) {
+      std::cerr << "Error: invalid spherical harmonics channel count " << count << " in band " << i << "." << std::endl;
+      exit( EXIT_FAILURE );
+    }
+  }
   WRITE_UVLC( numLevels );
   for ( int i = 0; i < numLevels; i++ ) {
     WRITE_UVLC( dequant.getShNumChan( i ) );
@@ -3001,6 +3012,16 @@ void PCCBitstreamWriter::gsDequantization( PCCBitstream &bitstream, GsDequantiza
     }
     WRITE_CODE( gsd.getShPresentFlag(), 1 );
     if ( gsd.getShPresentFlag() ) {
+      if ( gsd.getShNumLvl() > 0 && gsd.getShNumChan( 0 ) == 0 &&
+           ( gsd.getShSameMinMaxFlag() ||
+             ( gsd.getShMultipleRegionsEnableFlag() && gsd.getShSameNumRegionMius1Flag() ) ) ) {
+        for ( uint32_t i = 1; i < gsd.getShNumLvl(); ++i ) {
+          if ( gsd.getShNumChan( i ) != 0 ) {
+            std::cerr << "Error: shared SH dequantization parameters require a channel in band 0." << std::endl;
+            exit( EXIT_FAILURE );
+          }
+        }
+      }
       WRITE_CODE( gsd.getShMultipleRegionsEnableFlag(), 1 );
       if ( gsd.getShMultipleRegionsEnableFlag() ) {
         WRITE_CODE( gsd.getShSameNumRegionMius1Flag(), 1 );
