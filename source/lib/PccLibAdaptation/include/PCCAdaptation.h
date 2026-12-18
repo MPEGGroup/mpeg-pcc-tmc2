@@ -57,6 +57,7 @@ static constexpr int kMaxShCoefficientCount = static_cast<int>( GSSphericalHarmo
 /// Equal to GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS (bitstream-common), kept local
 /// to avoid coupling the adaptation layer to the bitstream-common library.
 static constexpr int kMaxShComponentCount = kMaxShCoefficientCount * 3;
+static constexpr size_t kMaxGsShTransformGroupSize = 3;
 /**
  * @struct PCCAdaptationParameters
  * @brief Parameters for GS point cloud adaptation (quantization/dequantization).

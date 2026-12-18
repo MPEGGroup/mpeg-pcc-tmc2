@@ -369,7 +369,7 @@ bool parseParameters( int                           argc,
     ( "adaptivePcaEnabled",
       encoderParams.adaptivePcaEnabled_,
       encoderParams.adaptivePcaEnabled_,
-      "Enable adaptive global/group PCA selection (m76164)" )
+      "Enable adaptive global/group PCA selection (m76164); global PCA is limited to 3 SH coefficients" )
     ( "gsdPcaDcFlag",
       encoderParams.gsdPcaDcFlag_,
       encoderParams.gsdPcaDcFlag_,

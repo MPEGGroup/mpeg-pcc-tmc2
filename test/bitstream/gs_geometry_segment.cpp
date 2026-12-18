@@ -276,6 +276,172 @@ static bool testKltSignaling() {
   return true;
 }
 
+static bool testAdaptivePcaGrouping() {
+  for ( size_t count : { 4u, 5u, 16u } ) {
+    for ( bool dc : { false, true } ) {
+      for ( int mode : { 0, 1, 2, 3 } ) {
+        PCCPointSetGS cloud;
+        cloud.addSphericalHarmonics();
+        cloud.resize( 64 );
+        cloud.setSphericalHarmonicsCount( count );
+        for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+          for ( size_t l = 0; l < count; ++l ) {
+            for ( size_t c = 0; c < 3; ++c ) {
+              size_t bits = p & ( mode == 1 ? 1 : 3 * l + ( c == 1 ? 0 : c ) + 1 );
+              int parity = 0;
+              while ( bits ) {
+                parity ^= bits & 1;
+                bits >>= 1;
+              }
+              cloud.getSphericalHarmonic( p )[l][c] =
+                  ( parity ? -1.0f : 1.0f ) * ( mode == 2 ? 0.01f : 0.25f + 0.001f * ( 3 * l + c ) );
+            }
+          }
+        }
+        const PCCPointSetGS original = cloud;
+        PCCAdaptationParameters params;
+        params.gsdTransform2dPresentFlag_ = true;
+        params.dataAdaptiveShTransformEnabled_ = true;
+        params.adaptivePcaEnabled_ = mode != 3;
+        params.gsdPcaDcFlag_ = dc;
+        params.shCoefficientCount_ = count;
+        params.enableShQuantization_ = false;
+        params.shExplicitMappingFlag_ = false;
+        PCCAdaptation adaptation;
+        adaptation.initializeShTransformParams( params );
+        if ( mode == 0 &&
+             !check( adaptation.computeGroupCorr( cloud ) < 0.5, "PCA fixture is not low-correlation" ) )
+          return false;
+        if ( count == 16 && mode == 1 &&
+             !check( adaptation.computeGroupCorr( cloud ) >= 0.5, "PCA fixture is not high-correlation" ) )
+          return false;
+        auto expectedGroups = params.shTrGrpRow_;
+        if ( mode == 2 ) {
+          expectedGroups = dc ? std::vector<std::vector<int>>{ { 0 } } : std::vector<std::vector<int>>{};
+        } else if ( count == 4 && mode != 3 ) {
+          expectedGroups = { { 1, 2, 3 } };
+          if ( dc ) expectedGroups.push_back( { 0 } );
+        }
+        if ( !check( adaptation.sphericalHarmonicsTransform( cloud, params ), "Adaptive PCA transform failed" ) ||
+             !check( params.shTrGrpRow_ == expectedGroups, "Adaptive PCA selected the wrong groups" ) )
+          return false;
+
+        PCCHighLevelSyntax hls;
+        hls.allocateAtlasHLS( 1 );
+        PCCGSEncoderParameters encoderParams;
+        PCCGSHlsBuilder builder;
+        builder.replaceAtlasAapsHls( hls, encoderParams, params );
+        auto &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+        PCCBitstream bits;
+        PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
+        bits.write( 22, 5 );
+        bits.beginning();
+        AapsVpccGsExtension decoded;
+        PCCBitstreamReader::aapsVpccGsExtension( bits, decoded, true );
+        auto &tr = decoded.getGs2DTransform();
+        if ( !check( tr.getTrRowNumGroups() == expectedGroups.size(), "Wrong number of signaled PCA groups" ) )
+          return false;
+        for ( size_t g = 0; g < expectedGroups.size(); ++g ) {
+          if ( !check( tr.getRowTrSizeMinus1( g ) + 1 == expectedGroups[g].size() &&
+                           tr.getRowTrSizeMinus1( g ) < kMaxGsShTransformGroupSize,
+                       "Nonconforming signaled PCA group size" ) )
+            return false;
+          for ( size_t j = 0; j < expectedGroups[g].size(); ++j ) {
+            if ( !check( tr.getTrRowGroupIdx( g, j ) == expectedGroups[g][j], "Incorrect signaled PCA group" ) )
+              return false;
+          }
+        }
+        if ( mode == 0 && count > 4 ) {
+          for ( bool explicitMapping : { false, true } ) {
+            PCCAdaptationParameters reduced = params;
+            reduced.enableShDimensionReduction_ = true;
+            reduced.shExplicitMappingFlag_ = explicitMapping;
+            adaptation.computeDimensionReductionParams( cloud, reduced );
+            const auto retained = adaptation.buildRetainedMap( reduced );
+            reduced.shTotalRetainedComponents_ = retained.size();
+            for ( size_t i = 0; i < retained.size(); ++i ) {
+              reduced.shMappingTable_[i] = 3 * retained[i].first + retained[i].second;
+            }
+            if ( !check( retained.size() < 3 * count, "PCA fixture did not reduce any dimensions" ) ) return false;
+            PCCHighLevelSyntax reducedHls;
+            reducedHls.allocateAtlasHLS( 1 );
+            PCCGSHlsBuilder reducedBuilder;
+            reducedBuilder.replaceAtlasAapsHls( reducedHls, encoderParams, reduced );
+            auto &reducedSource = reducedHls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+            PCCBitstream reducedBits;
+            PCCBitstreamWriter::aapsVpccGsExtension( reducedBits, reducedSource );
+            reducedBits.write( 22, 5 );
+            reducedBits.beginning();
+            AapsVpccGsExtension reducedDecoded;
+            PCCBitstreamReader::aapsVpccGsExtension( reducedBits, reducedDecoded, true );
+            auto &reducedTr = reducedDecoded.getGs2DTransform();
+            auto &shProperty = reducedDecoded.getGsShProperty();
+            if ( !check( reducedTr.getDimensionReductionEnableFlag() &&
+                             reducedTr.getTrRowNumGroups() == expectedGroups.size() &&
+                             shProperty.getShExplicitMappingFlag() == explicitMapping,
+                         "Reduced PCA group signaling failed" ) )
+              return false;
+            if ( explicitMapping ) {
+              if ( !check( shProperty.getTotalCodedComponentsMinus1() + 1 == retained.size(),
+                           "Reduced PCA mapping size changed in the bitstream" ) )
+                return false;
+              for ( size_t i = 0; i < retained.size(); ++i ) {
+                if ( !check( shProperty.getShMappingTable( i ) == reduced.shMappingTable_[i],
+                             "Reduced PCA mapping changed in the bitstream" ) )
+                  return false;
+              }
+            }
+            for ( size_t g = 0; g < expectedGroups.size(); ++g ) {
+              if ( !check( reducedTr.getRowTrSizeMinus1( g ) + 1 == expectedGroups[g].size() &&
+                               reducedTr.getNumOfRetainComponentsMinus1( g ) + 1 ==
+                                   reduced.shNumRetainComponents_[g],
+                           "Reduced PCA group dimensions changed in the bitstream" ) )
+                return false;
+            }
+            if ( !check( reducedBits.read( 5 ) == 22, "Reduced PCA syntax alignment mismatch" ) ) return false;
+          }
+        }
+        if ( !check( bits.read( 5 ) == 22, "Adaptive PCA syntax alignment mismatch" ) ||
+             !check( adaptation.sphericalHarmonicsInvTransform( cloud, params ), "Inverse adaptive PCA failed" ) )
+          return false;
+        for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
+          for ( size_t l = 0; l < count; ++l ) {
+            for ( size_t c = 0; c < 3; ++c ) {
+              if ( !check( std::fabs( cloud.getSphericalHarmonic( p )[l][c] -
+                                      original.getSphericalHarmonic( p )[l][c] ) < 0.0001,
+                           "Adaptive PCA round trip failed" ) )
+                return false;
+            }
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+static bool testInvalidShTransformGroup() {
+  for ( const auto &group : std::vector<std::vector<int>>{ {}, { 1, 2, 3, 4 } } ) {
+    PCCHighLevelSyntax hls;
+    hls.allocateAtlasHLS( 1 );
+    PCCGSEncoderParameters params;
+    PCCAdaptationParameters adaptation;
+    adaptation.gsdTransform2dPresentFlag_ = true;
+    adaptation.shCoefficientCount_ = 5;
+    adaptation.shTrGrpRow_ = { group };
+    PCCGSHlsBuilder builder;
+    try {
+      builder.replaceAtlasAapsHls( hls, params, adaptation );
+      return check( false, "Invalid SH transform group was accepted" );
+    } catch ( const std::invalid_argument &error ) {
+      if ( !check( std::string( error.what() ).find( "1 to 3 coefficients" ) != std::string::npos,
+                   "Invalid SH transform group diagnostic missing" ) )
+        return false;
+    }
+  }
+  return true;
+}
+
 static bool testEncoderMap( uint16_t size ) {
   const size_t count = 257;
   PCCPointSet3 source;
@@ -363,7 +529,8 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
 int main() {
   if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
        !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
-       !testZeroShTransformGuard() || !testShBands() || !testKltSignaling() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
+       !testZeroShTransformGuard() || !testShBands() || !testKltSignaling() || !testAdaptivePcaGrouping() ||
+       !testInvalidShTransformGroup() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
     return 1;
   for ( uint32_t method : { 0u, 1u } ) {
     if ( !testReconstruction( 0, method, 3 ) || !testReconstruction( 1, method, 5 ) ||

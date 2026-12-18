@@ -2234,7 +2234,7 @@ bool PCCAdaptation::sphericalHarmonicsTransform( PCCPointSetGS &pointCloud, PCCA
           params.shKltFlag_ = newKltFlag;
 
           params.enableShDimensionReduction_ = false;
-        } else if ( params.adaptivePcaEnabled_ ) {
+        } else if ( params.adaptivePcaEnabled_ && shCoefCount - 1 <= kMaxGsShTransformGroupSize ) {
           // Select global PCA vs group PCA based on inter-group correlation
           double groupCorr = computeGroupCorr( pointCloud );
           if ( groupCorr < 0.5 ) {

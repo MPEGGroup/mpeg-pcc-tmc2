@@ -630,6 +630,10 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
     tr2d.setDimensionReductionEnableFlag( adaptationParams.enableShDimensionReduction_ );
     int ki = 0;
     for ( size_t i = 0; i < adaptationParams.shTrGrpRow_.size(); ++i ) {
+      if ( adaptationParams.shTrGrpRow_[i].empty() ||
+           adaptationParams.shTrGrpRow_[i].size() > kMaxGsShTransformGroupSize ) {
+        throw std::invalid_argument( "V-PCC GS SH transform groups must contain 1 to 3 coefficients" );
+      }
       tr2d.setRowTrSizeMinus1( i, adaptationParams.shTrGrpRow_[i].size() - 1 );
       for ( size_t j = 0; j < adaptationParams.shTrGrpRow_[i].size(); ++j ) {
         tr2d.setTrRowGroupIdx( i, j, adaptationParams.shTrGrpRow_[i][j] );

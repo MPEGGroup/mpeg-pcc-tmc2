@@ -40,6 +40,8 @@ For RecGS, spherical-harmonic coefficients are signalled in up to four bands.
 Fully populated bands contain 3, 9, 15, and 21 components respectively.
 Older RecGS streams that signalled one band per coefficient and exceed four
 bands are nonconforming and are rejected by the decoder.
+Adaptive PCA uses the existing grouped transform when a global AC group
+would exceed the V-PCC GS toolset limit of three coefficients per group.
 
 
 
