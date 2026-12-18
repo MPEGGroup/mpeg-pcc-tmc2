@@ -17,6 +17,14 @@ python3 -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+For `ctc_release28.0.sh` and `run_test_case.sh`, generated SLURM jobs use
+GNU `time` from `/usr/bin/time` or `PATH` when available. Otherwise, they use
+Python's Linux process accounting to record user CPU time, elapsed time, and
+peak RSS, including resources of children waited for by the command. The
+configured `PYTHON` interpreter and `ctc/time_command.py` must be accessible on
+the compute nodes. As with GNU `time`, peak RSS is a high-water mark, not a sum
+of all processes' memory.
+
 ### Building MPEG GSC Metrics
 
 Clone the repository, whereby `TAG` is the version specified in the CTC document:
@@ -221,7 +229,7 @@ The `.encoder.err`, `.decoder.err`, each `.metric.err`, and each `.importance.er
 user_time=<seconds> wall_time=<elapsed> max_rss_KB=<kilobytes> exit_status=<status>
 ```
 
-GNU `time` can generate the line with `-f 'user_time=%U wall_time=%E max_rss_KB=%M exit_status=%x'`. Write timing output to the matching `.err` file and keep any full command log separately. The parser expects a decoded PLY and metric file for every frame in the requested range.
+The `exit_status` field is optional. GNU `time` can generate the line with `-f 'user_time=%U wall_time=%E max_rss_KB=%M exit_status=%x'`. Write timing output to the matching `.err` file and keep any full command log separately. The parser expects a decoded PLY and metric file for every frame in the requested range.
 
 Initialize the proposal CSV with its header, then append one row for each completed sequence, length, and rate point. For the example condition:
 
@@ -247,6 +255,22 @@ python3 ctc/gsc_csv2excel.py \
   -p /output/VPCC-GS.csv \
   -x /output/WG7N1646_results.xlsm
 ```
+
+### Comparing encoder-setting test cases
+
+Run [compare_test_cases.py](compare_test_cases.py) on the folder containing the
+test-case simulation directories:
+
+```bash
+python3 ctc/compare_test_cases.py --root /output/test_cases --output /output/comparison.xlsx
+```
+
+In addition to the interactive `RD_Viewer`, the workbook includes one `RD_*`
+sheet per test. Each sheet shows a chart for every available sequence and quality
+metric, comparing the test with `A_anchor` (blue) and `A_minimal` (orange);
+the test is green. All available rate points, including r05, are plotted.
+Each chart has its own data-fitted axis bounds, with a logarithmic byte axis.
+Missing or non-finite points and nonpositive byte counts are not plotted.
 
 ### Posetrace videos for informal expert viewing and subjective evaluation
 

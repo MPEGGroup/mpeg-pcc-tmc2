@@ -151,7 +151,7 @@ def check(stream, parser, max_w, max_h):
             cur_pmi = val
         elif name.startswith("pin_region_") and len(idx) == 2:
             regions[idx[1]][name[len("pin_region_"):]] = val
-        elif name.startswith(("vps_frame_", "pin_packed_maps_count", "pin_regions_count")):
+        elif name.startswith(("vps_frame_", "vps_packed_video_present_flag", "pin_packed_maps_count", "pin_regions_count")):
             v[name] = val
         elif name.startswith("asps_"):
             asps[name] = val
@@ -224,7 +224,8 @@ def check(stream, parser, max_w, max_h):
                 errors.append(f"frame {f} tile {t}: patch {r} not covered by geometry regions")
     info["patches"] = npatch
 
-    npm = v.get("pin_packed_maps_count_minus1", 0) + 1
+    # Absent pin_packed_maps_count_minus1 is inferred as 0; without packing there are no packed maps.
+    npm = v.get("pin_packed_maps_count_minus1", 0) + 1 if v.get("vps_packed_video_present_flag") else 0
     sizes = {}
     for pmi, payload in pvd:
         sps = hevc_sps(payload)
