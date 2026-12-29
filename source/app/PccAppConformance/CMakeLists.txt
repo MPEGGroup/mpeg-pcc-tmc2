@@ -15,7 +15,8 @@ include_directories(
   ${CMAKE_SOURCE_DIR}/source/lib/PccLibBitstreamReader/include
   ${CMAKE_SOURCE_DIR}/dependencies/program-options-lite)
 
-set(LIBS PccLibCommon PccLibBitstreamCommon PccLibConformance PccLibGSConformance PccLibBitstreamReader)
+set(LIBS PccLibCommon PccLibBitstreamCommon PccLibConformance
+         PccLibGSConformance PccLibBitstreamReader)
 
 add_executable(${MYNAME} ${SRC})
 

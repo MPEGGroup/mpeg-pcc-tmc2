@@ -75,8 +75,8 @@ inline T readValue( std::ifstream &ifs ) {
 }  // namespace
 
 std::vector<uint8_t> PCCPointSetGS::computeChecksum( bool reorderPoints ) const {
-  const size_t pointSize = 12 + ( withColors_ ? 3 : 0 ) + ( withRotations_ ? 16 : 0 ) +
-                           ( withScales_ ? 12 : 0 ) + ( withOpacities_ ? 4 : 0 ) +
+  const size_t pointSize = 12 + ( withColors_ ? 3 : 0 ) + ( withRotations_ ? 16 : 0 ) + ( withScales_ ? 12 : 0 ) +
+                           ( withOpacities_ ? 4 : 0 ) +
                            ( withSphericalHarmonics_ ? 4 * GSSphericalHarmonics::MAX_SH_COEFFS * 3 : 0 );
   std::vector<uint8_t> bytes;
   bytes.reserve( positions_.size() * pointSize );
@@ -108,7 +108,7 @@ std::vector<uint8_t> PCCPointSetGS::computeChecksum( bool reorderPoints ) const 
       }
     }
   }
-  MD5 md5;
+  MD5     md5;
   uint8_t attributes = ( withColors_ ? 1 : 0 ) | ( withRotations_ ? 2 : 0 ) | ( withScales_ ? 4 : 0 ) |
                        ( withOpacities_ ? 8 : 0 ) | ( withSphericalHarmonics_ ? 16 : 0 );
   md5.update( &attributes, 1 );
@@ -117,7 +117,8 @@ std::vector<uint8_t> PCCPointSetGS::computeChecksum( bool reorderPoints ) const 
     for ( size_t pointIndex = 0; pointIndex < order.size(); ++pointIndex ) { order[pointIndex] = pointIndex; }
     std::sort( order.begin(), order.end(), [&]( size_t first, size_t second ) {
       return std::lexicographical_compare( bytes.begin() + first * pointSize, bytes.begin() + ( first + 1 ) * pointSize,
-                                           bytes.begin() + second * pointSize, bytes.begin() + ( second + 1 ) * pointSize );
+                                           bytes.begin() + second * pointSize,
+                                           bytes.begin() + ( second + 1 ) * pointSize );
     } );
     for ( auto pointIndex : order ) { md5.update( bytes.data() + pointIndex * pointSize, pointSize ); }
   } else if ( !bytes.empty() ) {
@@ -374,9 +375,8 @@ bool PCCPointSetGS::read( const std::string &fileName ) {
   withSphericalHarmonics_ =
       !indexSH.empty() && std::all_of( indexSH.begin(), indexSH.end(), [&]( size_t i ) { return i != UNDEFINED; } );
 
-  if ( !indexSH.empty() &&
-       ( !withSphericalHarmonics_ || indexSH.size() % 3 != 0 ||
-         indexSH.size() > GSSphericalHarmonics::MAX_SH_COEFFS * 3 ) ) {
+  if ( !indexSH.empty() && ( !withSphericalHarmonics_ || indexSH.size() % 3 != 0 ||
+                             indexSH.size() > GSSphericalHarmonics::MAX_SH_COEFFS * 3 ) ) {
     std::cerr << "Error: unsupported spherical harmonics properties in PLY." << std::endl;
     return false;
   }

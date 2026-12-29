@@ -83,8 +83,8 @@ PCCGSPatchResult PCCGSPatchGenerator::generate( const PCCPointSet3            &s
 
   // Return result
   PCCGSPatchResult result;
-  result.patches   = std::move( patches_ );
-  result.mapWidth  = mapWidth_;
+  result.patches  = std::move( patches_ );
+  result.mapWidth = mapWidth_;
   if ( !tiled_ ) { mapHeight_ = std::max( mapHeight_, params.minimumImageHeight_ ); }
   result.mapHeight = mapHeight_;
   return result;

@@ -461,9 +461,7 @@ bool PCCPointSet3::write( const std::string &fileName, const bool asAscii ) {
     fout << "property uint16 f_dc_0" << std::endl;
     fout << "property uint16 f_dc_1" << std::endl;
     fout << "property uint16 f_dc_2" << std::endl;
-    for ( size_t i = 3; i < shCoefficientCount_ * 3; i++ ) {
-      fout << "property uint16 f_rest_" << i - 3 << std::endl;
-    }
+    for ( size_t i = 3; i < shCoefficientCount_ * 3; i++ ) { fout << "property uint16 f_rest_" << i - 3 << std::endl; }
   }
   if ( hasOpacities() ) { fout << "property uint16 opacity" << std::endl; }
   if ( hasScales() ) {
@@ -874,7 +872,7 @@ bool PCCPointSet3::read( const std::string &fileName, const bool readNormals ) {
     return false;
   }
   shCoefficientCount_ = indexSphericalHarmonics.size() / 3;
-  withOpacities_ = indexOpacity != g_undefined_index;
+  withOpacities_      = indexOpacity != g_undefined_index;
   withScales_ =
       indexScale[0] != g_undefined_index && indexScale[1] != g_undefined_index && indexScale[2] != g_undefined_index;
   withRotations_ = indexRot[0] != g_undefined_index && indexRot[1] != g_undefined_index &&

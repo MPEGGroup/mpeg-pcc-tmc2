@@ -1826,7 +1826,7 @@ class SEIGsCameraModelInfo : public SEIVPCCRegistered {
   uint16_t             getImageHeight( size_t i ) { return imageHeight_[i]; }
   std::vector<double> &getIntrCamParams( size_t i ) { return intrCamParams_[i]; }
   uint8_t              getIntrCamParamsNum( size_t i ) { return static_cast<uint8_t>( intrCamParams_[i].size() ); }
-  double               getIntrCamParams( size_t i, size_t j ) { return  intrCamParams_[i][j]; }
+  double               getIntrCamParams( size_t i, size_t j ) { return intrCamParams_[i][j]; }
   double               getHorFocalLength( size_t i ) { return fx_[i]; }
   double               getVerFocalLength( size_t i ) { return fy_[i]; }
   double               getHorPrincipalPoint( size_t i ) { return cx_[i]; }

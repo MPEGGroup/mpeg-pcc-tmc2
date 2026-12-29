@@ -320,7 +320,7 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
 #ifdef CONFORMANCE_TRACE
   std::vector<std::vector<uint64_t>> gsFrameVideoBytes;
 #endif
-  size_t              headerSize = pcc::PCCBitstreamReader::read( bitstream, ssvu );
+  size_t headerSize = pcc::PCCBitstreamReader::read( bitstream, ssvu );
   bitstreamStat.incrHeader( headerSize );
   bool bMoreData = true;
   while ( bMoreData ) {
@@ -434,16 +434,16 @@ int decompressVideo( PCCDecoderParameters       &decoderParams,
       }
 #ifdef CONFORMANCE_TRACE
       if ( conformanceParams.checkConformance_ ) {
-        auto &profile = context.getVps().getProfileTierLevel();
-        conformanceParams.levelIdc_ = profile.getLevelIdc();
+        auto &profile                      = context.getVps().getProfileTierLevel();
+        conformanceParams.levelIdc_        = profile.getLevelIdc();
         uint64_t maxGsAggregateBitrateKbps = 0;
-        bool     gsBitrateAvailable = false;
+        bool     gsBitrateAvailable        = false;
         if ( profile.getProfileReconstructionIdc() == 3 && reconstructs.getFrameCount() > 0 ) {
-          const uint64_t frames = reconstructs.getFrameCount();
+          const uint64_t frames    = reconstructs.getFrameCount();
           const uint64_t frameRate = conformanceParams.fps_;
           // A sub-second stream contributes its actual bytes, not an extrapolated full second.
-          const uint64_t denominator = std::max( frames, frameRate ) * 1000;
-          uint64_t totalVideoBytes = 0;
+          const uint64_t denominator     = std::max( frames, frameRate ) * 1000;
+          uint64_t       totalVideoBytes = 0;
           for ( size_t videoIndex = 0; videoIndex < context.getVideoBitstreamCount(); ++videoIndex ) {
             totalVideoBytes += context.getVideoBitstream( videoIndex ).size();
           }

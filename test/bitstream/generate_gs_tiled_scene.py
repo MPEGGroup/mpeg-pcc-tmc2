@@ -9,7 +9,11 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="directory for the generated scene and importance scores")
+    parser.add_argument(
+        "output",
+        type=Path,
+        help="directory for the generated scene and importance scores",
+    )
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
 
@@ -18,7 +22,16 @@ def main():
         ["x", "y", "z", "nx", "ny", "nz"]
         + [f"f_dc_{i}" for i in range(3)]
         + [f"f_rest_{i}" for i in range(45)]
-        + ["opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"]
+        + [
+            "opacity",
+            "scale_0",
+            "scale_1",
+            "scale_2",
+            "rot_0",
+            "rot_1",
+            "rot_2",
+            "rot_3",
+        ]
     )
     header = (
         "ply\nformat binary_little_endian 1.0\n"

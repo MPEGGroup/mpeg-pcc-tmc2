@@ -8386,7 +8386,7 @@ void PCCEncoder::createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex
   afpsApplicationByteString( highLevelAtlasData, asps, afps );
   if ( !context.getAtlasAdaptationParameterSetList().empty() ) {
     auto &tileHeader = context.getAtlasTileLayer( afc.getTile( 0 ).getAtlIndex() ).getHeader();
-    auto &aaps = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
+    auto &aaps       = context.getAtlasAdaptationParameterSet( tileHeader.getAtlasAdaptationParameterSetId() );
     aapsCommonByteString( highLevelAtlasData, aaps );
     aapsApplicationByteString( highLevelAtlasData, aaps );
   }

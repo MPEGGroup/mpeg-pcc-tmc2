@@ -334,7 +334,7 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
     throw std::invalid_argument( "RecGS supports at most 16 spherical harmonics coefficients" );
   }
   size_t remainingCoefficients = adaptationParams.shCoefficientCount_;
-  size_t bandCount = 0;
+  size_t bandCount             = 0;
   while ( remainingCoefficients > 0 ) {
     const size_t count = std::min( remainingCoefficients, 2 * bandCount + 1 );
     remainingCoefficients -= count;
@@ -456,8 +456,8 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
       if ( !sameMinMax ) break;
     }
     dequant.setShSameMinMaxFlag( sameMinMax );
-    int tpOffset = 0;
-    int ssOffset = 0;
+    int    tpOffset  = 0;
+    int    ssOffset  = 0;
     size_t component = 0;
     for ( size_t i = 0; i < bandCount; i++ ) {
       for ( size_t j = 0; j < dequant.getShNumChan( i ); j++, component++ ) {
@@ -603,7 +603,8 @@ void PCCGSHlsBuilder::initializeAtlasAapsHls( PCCHighLevelSyntax            &hls
   ext.setAdaptiveQuantizationEnableFlag( adaptationParams.enableAdaptiveShQuantization_ );
 
   auto &shProp = ext.getGsShProperty();
-  shProp.setShExplicitMappingFlag( adaptationParams.shCoefficientCount_ != 0 && adaptationParams.shExplicitMappingFlag_ );
+  shProp.setShExplicitMappingFlag( adaptationParams.shCoefficientCount_ != 0 &&
+                                   adaptationParams.shExplicitMappingFlag_ );
   if ( shProp.getShExplicitMappingFlag() ) {
     int tableSize;
     if ( adaptationParams.enableShDimensionReduction_ ) {
@@ -1005,10 +1006,10 @@ void PCCGSHlsBuilder::updateVps( PCCHighLevelSyntax           &hls,
       }
       return count;
     };
-    auto         packedRegionsPerMap = std::vector<size_t>{};
-    size_t       regionCount         = 0;
-    const auto   countRegion = [&packedRegionsPerMap, &regionCount, &params]( int packedMapIndex,
-                                                                              size_t dimensionPartitionsCount ) {
+    auto       packedRegionsPerMap = std::vector<size_t>{};
+    size_t     regionCount         = 0;
+    const auto countRegion         = [&packedRegionsPerMap, &regionCount, &params]( int    packedMapIndex,
+                                                                                    size_t dimensionPartitionsCount ) {
       if ( packedMapIndex < 0 || packedMapIndex >= std::numeric_limits<uint8_t>::max() ) {
         throw std::invalid_argument( "Packed map index must be in the range 0..254" );
       }
@@ -1201,10 +1202,10 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     if ( params.temporalPacking_ || params.maxPackedMapWidth_ <= 0 || params.maxPackedMapHeight_ <= 0 ) {
       throw std::invalid_argument( "Automatic packed maps require positive dimensions and spatial packing" );
     }
-    constexpr size_t alignment          = 64;
-    const size_t     maxWidth           = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
-    const size_t     maxHeight          = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
-    const size_t     regionCount        = pin.getRegionsCountMinus1() + 1;
+    constexpr size_t alignment    = 64;
+    const size_t     maxWidth     = static_cast<size_t>( params.maxPackedMapWidth_ ) / alignment * alignment;
+    const size_t     maxHeight    = static_cast<size_t>( params.maxPackedMapHeight_ ) / alignment * alignment;
+    const size_t     regionCount  = pin.getRegionsCountMinus1() + 1;
     const bool useImplicitPacking = params.implicitPacking_ && atlasTiles_.size() <= 1 && !pin.getLodEnabledFlag();
     if ( regionCount > 256 || width == 0 || height == 0 || width > 65535 || height > 65535 || width % 2 != 0 ||
          height % 2 != 0 ) {
@@ -1214,13 +1215,15 @@ void PCCGSHlsBuilder::layoutPackedMapsHls( PCCHighLevelSyntax &hls, const PCCGSE
     for ( size_t i = 0; i < regionCount; ++i ) { order[i] = i; }
     auto &attributes = vps.getAttributeInformation( ATLAS_INDEX );
     std::stable_sort( order.begin(), order.end(), [&pin, &params, &attributes]( size_t a, size_t b ) {
-      const auto &lhs = pin.getRegion( a );
-      const auto &rhs = pin.getRegion( b );
-      const auto lhsGroup = getCtcPackedRegionGroup( lhs, attributes );
-      const auto rhsGroup = getCtcPackedRegionGroup( rhs, attributes );
+      const auto &lhs      = pin.getRegion( a );
+      const auto &rhs      = pin.getRegion( b );
+      const auto  lhsGroup = getCtcPackedRegionGroup( lhs, attributes );
+      const auto  rhsGroup = getCtcPackedRegionGroup( rhs, attributes );
       if ( lhsGroup != rhsGroup &&
            ( params.automaticPackedMapsCtcQpGroups_ || lhsGroup == CtcPackedMapGroup::geometry ||
-             rhsGroup == CtcPackedMapGroup::geometry ) ) { return lhsGroup < rhsGroup; }
+             rhsGroup == CtcPackedMapGroup::geometry ) ) {
+        return lhsGroup < rhsGroup;
+      }
       return std::make_tuple( lhs.getTypeIdMinus2(), lhs.getAttrIndex(), lhs.getAttrPartitionIndex(),
                               lhs.getRegionLodMask() ) < std::make_tuple( rhs.getTypeIdMinus2(), rhs.getAttrIndex(),
                                                                           rhs.getAttrPartitionIndex(),
@@ -1435,5 +1438,4 @@ void PCCGSHlsBuilder::createGsCameraModelInfoSei( AtlasTileLayerRbsp &atgl, std:
       sei.setTranslation( i, 2, img.tz );
     }
   }
-
 }

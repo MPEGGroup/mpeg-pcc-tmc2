@@ -168,7 +168,7 @@ bool PCCGSConformance::selectLevelIdc( const PCCGSLevelMetrics &metrics,
   const size_t levelCount = sizeof( GSLevelIdcTable ) / sizeof( GSLevelIdcTable[0] );
   for ( size_t levelIndex = 0; levelIndex < levelCount; ++levelIndex ) {
     const int firstTier = requestedTierFlag == 2 ? 0 : requestedTierFlag;
-    const int lastTier = requestedTierFlag == 2 ? 1 : requestedTierFlag;
+    const int lastTier  = requestedTierFlag == 2 ? 1 : requestedTierFlag;
     for ( int tierIndex = firstTier; tierIndex <= lastTier; ++tierIndex ) {
       const bool candidateTier = tierIndex != 0;
       if ( levelFits( metrics, GSLevelIdcTable[levelIndex], candidateTier ) ) {
@@ -184,16 +184,16 @@ bool PCCGSConformance::selectLevelIdc( const PCCGSLevelMetrics &metrics,
 namespace {
 class PCCGSEncoderConformanceCodec : public PCCCodec {
  public:
-  using PCCCodec::deriveTilePartitions;
-  using PCCCodec::afpsCommonByteString;
+  using PCCCodec::aapsApplicationByteString;
+  using PCCCodec::aapsCommonByteString;
   using PCCCodec::afpsApplicationByteString;
+  using PCCCodec::afpsCommonByteString;
   using PCCCodec::aspsApplicationByteString;
   using PCCCodec::aspsCommonByteString;
-  using PCCCodec::aapsCommonByteString;
-  using PCCCodec::aapsApplicationByteString;
   using PCCCodec::atlasBlockToPatchByteString;
   using PCCCodec::atlasPatchApplicationByteString;
   using PCCCodec::atlasPatchCommonByteString;
+  using PCCCodec::deriveTilePartitions;
   using PCCCodec::tileBlockToPatchByteString;
   using PCCCodec::tilePatchApplicationByteString;
   using PCCCodec::tilePatchCommonByteString;
@@ -405,8 +405,8 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
       auto &seiData    = cameraInfo->getMD5ByteStrData();
       if ( !seiData.empty() ) {
         const auto digest = md5( seiData );
-        logger.traceHLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\nSEI%02d-%02dMD5 = ", cameraInfo->getPayloadType(),
-             cameraInfo->getVpccPayloadType() );
+        logger.traceHLS( "**********GS_CAMERA_MODEL_INFO_ESEI***********\nSEI%02d-%02dMD5 = ",
+                         cameraInfo->getPayloadType(), cameraInfo->getVpccPayloadType() );
         for ( auto value : digest ) { logger.traceHLS( "%02x", value ); }
         logger.traceHLS( "\n" );
         seiData.clear();
@@ -436,7 +436,8 @@ void generateConformance( PCCHighLevelSyntax &hls, PCCLogger &logger ) {
   const size_t attributeCount     = attributeInfo.getAttributeCount();
   size_t       attributeDimension = 0;
   for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
-    attributeDimension = std::max<size_t>( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
+    attributeDimension =
+        std::max<size_t>( attributeDimension, attributeInfo.getAttributeDimensionMinus1( attributeIdx ) + 1 );
   }
 
   logger.traceAtlas(
@@ -533,7 +534,7 @@ bool generateConformancePointCloud( const PCCPointSet3                          
       const size_t pointIndex  = patchInfo.pointsIndicesInPatch[pointOffset];
       const auto   getGeometry = [&]( size_t component ) {
         uint64_t value = reconstructedMapValue( videoFrames, hls, V3C_GVD, 0, 0, patch.getLodMask(), patch.tileIndex_,
-                                                  patchInfo.pointsPositionsIn2D[component][pointOffset] );
+                                                patchInfo.pointsPositionsIn2D[component][pointOffset] );
         if ( predictionEnabled && pointOffset % segmentSize != 0 ) {
           value = ( previousGeometry[component] + value + geometryModulus - geometryModulus / 2 ) % geometryModulus;
         }
@@ -599,7 +600,7 @@ bool generateConformancePointCloud( const PCCPointSet3                          
     deltas.clear();
     for ( const auto &patchInfo : patches ) {
       const int delta = patchInfo.patch.shBitdepthDelta_;
-      auto group = std::find( deltas.begin(), deltas.end(), delta );
+      auto      group = std::find( deltas.begin(), deltas.end(), delta );
       if ( group == deltas.end() ) {
         deltas.push_back( delta );
         group = deltas.end() - 1;
@@ -612,7 +613,8 @@ bool generateConformancePointCloud( const PCCPointSet3                          
   }
   PCCPointSetGS adaptedPointCloud;
   PCCAdaptation adaptation;
-  if ( reconstructed.getPointCount() > 0 && !adaptation.inverseAdapt( reconstructed, adaptedPointCloud, adaptationParams ) ) {
+  if ( reconstructed.getPointCount() > 0 &&
+       !adaptation.inverseAdapt( reconstructed, adaptedPointCloud, adaptationParams ) ) {
     std::cerr << "Inverse adaptation failed for conformance frame " << frameIndex << std::endl;
     return false;
   }
@@ -705,11 +707,11 @@ void PCCGSConformance::traceConformance( PCCHighLevelSyntax &hls, PCCLogger &log
   generateConformance( hls, logger );
 }
 
-bool PCCGSConformance::traceConformancePointCloud( const PCCPointSet3 &source,
-                                                  const std::vector<GSEncoderPatchInformation> &patches,
-                                                  PCCHighLevelSyntax &hls,
-                                                  PCCGSVideoFrames &videoFrames,
-                                                  PCCLogger &logger ) {
+bool PCCGSConformance::traceConformancePointCloud( const PCCPointSet3                           &source,
+                                                   const std::vector<GSEncoderPatchInformation> &patches,
+                                                   PCCHighLevelSyntax                           &hls,
+                                                   PCCGSVideoFrames                             &videoFrames,
+                                                   PCCLogger                                    &logger ) {
   return generateConformancePointCloud( source, patches, hls, videoFrames, logger );
 }
 #endif

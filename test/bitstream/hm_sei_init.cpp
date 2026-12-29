@@ -22,12 +22,12 @@ int main( int argc, char *argv[] ) {
   input.resize( 1 );
   input.getFrame( 0 ).resize( 64, 64, pcc::PCCCOLORFORMAT::YUV420 );
   pcc::PCCVideoBitstream bitstream( pcc::VIDEO_OCCUPANCY );
-  const std::string args = std::string( "HMEncoder -c " ) + argv[1] +
-      " --InputFile=unused.yuv --InputBitDepth=8 --InputChromaFormat=420"
-      " --OutputBitDepth=10 --OutputBitDepthC=10 --FrameRate=30 --FrameSkip=0"
-      " --SourceWidth=64 --SourceHeight=64 --ConformanceWindowMode=1 --FramesToBeEncoded=1"
-      " --BitstreamFile=unused.bin --ReconFile=unused_rec.yuv --QP=0"
-      " --InternalBitDepth=10 --InternalBitDepthC=10";
+  const std::string      args = std::string( "HMEncoder -c " ) + argv[1] +
+                                " --InputFile=unused.yuv --InputBitDepth=8 --InputChromaFormat=420"
+                                " --OutputBitDepth=10 --OutputBitDepthC=10 --FrameRate=30 --FrameSkip=0"
+                                " --SourceWidth=64 --SourceHeight=64 --ConformanceWindowMode=1 --FramesToBeEncoded=1"
+                                " --BitstreamFile=unused.bin --ReconFile=unused_rec.yuv --QP=0"
+                                " --InternalBitDepth=10 --InternalBitDepthC=10";
   encoder.encode( input, args, bitstream, output, 0, 0 );
   auto &cfg = encoder.m_cTEncTop;
   if ( output.getFrameCount() != 1 || cfg.getCLLSEIEnabled() || cfg.getCLLSEIMaxContentLightLevel() != 0 ||

@@ -2488,24 +2488,25 @@ void PCCCodec::getHashPatchParams( PCCContext                            &contex
     atlasPatchParams.push_back( pps );
   }
 
-  size_t rawPatchCount = tile.getRawPointsPatches().size();
-  const bool gsExtensionPresent = !context.getAtlasAdaptationParameterSetList().empty() &&
+  size_t     rawPatchCount = tile.getRawPointsPatches().size();
+  const bool gsExtensionPresent =
+      !context.getAtlasAdaptationParameterSetList().empty() &&
       context.getAtlasAdaptationParameterSet( ath.getAtlasAdaptationParameterSetId() ).getVpccGsExtensionFlag();
   for ( size_t patchIdx = 0; patchIdx < rawPatchCount; patchIdx++ ) {
     PatchParams pps;
-    auto       &rawPointsPatch = tile.getRawPointsPatch( patchIdx );
-    pps.patchType_             = RAW;
-    pps.patchRawPoints_        = rawPointsPatch.getNumberOfRawPoints();
-    pps.patchQtOffset_         = rawPointsPatch.shBitdepthDelta_;
+    auto       &rawPointsPatch          = tile.getRawPointsPatch( patchIdx );
+    pps.patchType_                      = RAW;
+    pps.patchRawPoints_                 = rawPointsPatch.getNumberOfRawPoints();
+    pps.patchQtOffset_                  = rawPointsPatch.shBitdepthDelta_;
     pps.aapsVpccGsExtensionPresentFlag_ = gsExtensionPresent;
-    pps.patch2dPosX_           = rawPointsPatch.u0_;
-    pps.patch2dPosY_           = rawPointsPatch.v0_;
-    pps.patch2dSizeX_          = rawPointsPatch.sizeU0_;
-    pps.patch2dSizeY_          = rawPointsPatch.sizeV0_;
-    pps.patch3dOffsetU_        = rawPointsPatch.u1_;
-    pps.patch3dOffsetV_        = rawPointsPatch.v1_;
-    pps.patch3dOffsetD_        = rawPointsPatch.d1_;
-    pps.patchInAuxVideo_       = rawPointsPatch.isPatchInAuxVideo_;
+    pps.patch2dPosX_                    = rawPointsPatch.u0_;
+    pps.patch2dPosY_                    = rawPointsPatch.v0_;
+    pps.patch2dSizeX_                   = rawPointsPatch.sizeU0_;
+    pps.patch2dSizeY_                   = rawPointsPatch.sizeV0_;
+    pps.patch3dOffsetU_                 = rawPointsPatch.u1_;
+    pps.patch3dOffsetV_                 = rawPointsPatch.v1_;
+    pps.patch3dOffsetD_                 = rawPointsPatch.d1_;
+    pps.patchInAuxVideo_                = rawPointsPatch.isPatchInAuxVideo_;
     if ( tilePatchParams.size() != 0 ) { tilePatchParams[tileIndex].push_back( pps ); }
     pps.patch2dPosX_ += tileOffsetX;
     pps.patch2dPosY_ += tileOffsetY;
@@ -2749,9 +2750,9 @@ void PCCCodec::aspsApplicationByteString( std::vector<uint8_t>          &stringB
 }
 
 void PCCCodec::deriveTilePartitions( AtlasSequenceParameterSetRbsp &asps, AtlasFrameParameterSetRbsp &afps ) {
-  auto &afti = afps.getAtlasFrameTileInformationRbsp();
-  auto deriveAxis = [&]( size_t frameSize, size_t partitionCount, bool horizontal,
-                         std::vector<size_t> &sizes, std::vector<size_t> &positions ) {
+  auto &afti       = afps.getAtlasFrameTileInformationRbsp();
+  auto  deriveAxis = [&]( size_t frameSize, size_t partitionCount, bool horizontal, std::vector<size_t> &sizes,
+                          std::vector<size_t> &positions ) {
     sizes.resize( partitionCount );
     positions.resize( partitionCount );
     size_t offset = 0;
@@ -2761,17 +2762,17 @@ void PCCCodec::deriveTilePartitions( AtlasSequenceParameterSetRbsp &asps, AtlasF
         sizes[partitionIndex] = frameSize - offset;
       } else {
         const size_t syntaxIndex = afti.getUniformPartitionSpacingFlag() ? 0 : partitionIndex;
-        const size_t sizeMinus1 = horizontal ? afti.getPartitionColumnWidthMinus1( syntaxIndex )
-                                            : afti.getPartitionRowHeightMinus1( syntaxIndex );
-        sizes[partitionIndex] = 64 * ( sizeMinus1 + size_t{ 1 } );
+        const size_t sizeMinus1  = horizontal ? afti.getPartitionColumnWidthMinus1( syntaxIndex )
+                                              : afti.getPartitionRowHeightMinus1( syntaxIndex );
+        sizes[partitionIndex]    = 64 * ( sizeMinus1 + size_t{ 1 } );
       }
       offset += sizes[partitionIndex];
     }
   };
-  deriveAxis( asps.getFrameWidth(), afti.getNumPartitionColumnsMinus1() + 1, true,
-              afti.getPartitionWidth(), afti.getPartitionPosX() );
-  deriveAxis( asps.getFrameHeight(), afti.getNumPartitionRowsMinus1() + 1, false,
-              afti.getPartitionHeight(), afti.getPartitionPosY() );
+  deriveAxis( asps.getFrameWidth(), afti.getNumPartitionColumnsMinus1() + 1, true, afti.getPartitionWidth(),
+              afti.getPartitionPosX() );
+  deriveAxis( asps.getFrameHeight(), afti.getNumPartitionRowsMinus1() + 1, false, afti.getPartitionHeight(),
+              afti.getPartitionPosY() );
 }
 
 void PCCCodec::afpsCommonByteString( std::vector<uint8_t> &stringByte,
@@ -2783,8 +2784,8 @@ void PCCCodec::afpsCommonByteString( std::vector<uint8_t> &stringByte,
   uint8_t val  = afti.getNumTilesInAtlasFrameMinus1() & 0xFF;
   stringByte.push_back( val );
   std::vector<size_t> hashAuxTileHeight;
-  auto                asps              = context.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
-  const size_t        numTiles           = afti.getNumTilesInAtlasFrameMinus1() + 1;
+  auto                asps     = context.getAtlasSequenceParameterSet( afps.getAtlasSequenceParameterSetId() );
+  const size_t        numTiles = afti.getNumTilesInAtlasFrameMinus1() + 1;
   if ( asps.getAuxiliaryVideoEnabledFlag() ) {
     hashAuxTileHeight.resize( numTiles, 0 );
     for ( size_t ti = 0; ti < numTiles; ti++ ) {
@@ -2794,10 +2795,10 @@ void PCCCodec::afpsCommonByteString( std::vector<uint8_t> &stringByte,
     hashAuxTileHeight.resize( numTiles, 0 );
   }
 
-  const size_t auxTileWidth = asps.getAuxiliaryVideoEnabledFlag()
-                                  ? ( afti.getAuxiliaryVideoTileRowWidthMinus1() + size_t{ 1 } ) * size_t{ 64 }
-                                  : 0;
-  size_t auxTileOffset = 0;
+  const size_t auxTileWidth  = asps.getAuxiliaryVideoEnabledFlag()
+                                   ? ( afti.getAuxiliaryVideoTileRowWidthMinus1() + size_t{ 1 } ) * size_t{ 64 }
+                                   : 0;
+  size_t       auxTileOffset = 0;
   for ( uint32_t i = 0; i < numTiles; i++ ) {
     const size_t currentAuxTileOffset = auxTileOffset;
     auxTileOffset += hashAuxTileHeight[i];
@@ -2865,9 +2866,9 @@ void PCCCodec::aapsCommonByteString( std::vector<uint8_t> &stringByte, AtlasAdap
 
 void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, AtlasAdaptationParameterSetRbsp &aaps ) {
   if ( !aaps.getVpccGsExtensionFlag() ) { return; }
-  auto &ext     = aaps.getAapsVpccGsExtension();
-  auto &dequant = ext.getGsDequantization();
-  auto appendInteger = [&]( uint64_t value, size_t byteCount ) {
+  auto &ext           = aaps.getAapsVpccGsExtension();
+  auto &dequant       = ext.getGsDequantization();
+  auto  appendInteger = [&]( uint64_t value, size_t byteCount ) {
     for ( size_t byteIndex = 0; byteIndex < byteCount; ++byteIndex ) {
       stringByte.push_back( ( value >> ( 8 * byteIndex ) ) & 0xFF );
     }
@@ -2885,9 +2886,7 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
     appendInteger( bits, 4 );
   };
   size_t numShComps = 0;
-  for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) {
-    numShComps += dequant.getShNumChan( level );
-  }
+  for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) { numShComps += dequant.getShNumChan( level ); }
   const size_t numShCoeffs = numShComps / 3;
   appendInteger( numShComps, 1 );
   appendInteger( numShCoeffs, 1 );
@@ -2914,12 +2913,13 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
         appendFloat( dequant.getMaxScale( syntaxAxis ) );
         appendFloat( dequant.getMinScale( syntaxAxis ) );
         if ( dequant.getScaleMultipleRegionsEnableFlag() ) {
-          const size_t countAxis = dequant.getScaleSameNumQuantRegionMinus1_() ? 0 : axis;
+          const size_t countAxis   = dequant.getScaleSameNumQuantRegionMinus1_() ? 0 : axis;
           const size_t regionCount = dequant.getScaleNumQuantRegionsMinus1( countAxis );
-          const size_t pointAxis = dequant.getScaleSameNumQuantRegionMinus1_() &&
-                                           dequant.getScaleSameQuantRegionTransitionPoint_() ? 0 : axis;
-          const size_t stepAxis = dequant.getScaleSameNumQuantRegionMinus1_() &&
-                                          dequant.getScaleSameRegionStepSize_() ? 0 : axis;
+          const size_t pointAxis =
+              dequant.getScaleSameNumQuantRegionMinus1_() && dequant.getScaleSameQuantRegionTransitionPoint_() ? 0
+                                                                                                               : axis;
+          const size_t stepAxis =
+              dequant.getScaleSameNumQuantRegionMinus1_() && dequant.getScaleSameRegionStepSize_() ? 0 : axis;
           for ( size_t region = 0; region < regionCount; ++region ) {
             appendInteger( dequant.getScaleQuantRegionTransitionPointDelta( pointAxis, region ), 2 );
             appendFloat( dequant.getScaleRegionStepSize( stepAxis, region ) );
@@ -2947,14 +2947,15 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
           appendFloat( dequant.getMaxSh( rangeLevel, rangeChannel ) );
           appendFloat( dequant.getMinSh( rangeLevel, rangeChannel ) );
           if ( dequant.getShMultipleRegionsEnableFlag() ) {
-            const bool sharedCount = dequant.getShSameNumRegionMius1Flag();
-            const size_t regionCount = dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level,
-                                                                        sharedCount ? 0 : channel );
+            const bool   sharedCount = dequant.getShSameNumRegionMius1Flag();
+            const size_t regionCount =
+                dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level, sharedCount ? 0 : channel );
             const bool sharedPoint = sharedCount && dequant.getShSameQuantRegionTransitionPointFlag();
             const bool sharedStep  = sharedCount && dequant.getShSameRegionStepSizeFlag();
             for ( size_t region = 0; region < regionCount; ++region ) {
               appendInteger( dequant.getQuantRegionTransitionPointDelta( sharedPoint ? 0 : level,
-                                                                         sharedPoint ? 0 : channel, region ), 2 );
+                                                                         sharedPoint ? 0 : channel, region ),
+                             2 );
               appendFloat( dequant.getRegionStepSize( sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
             }
           }
@@ -2991,29 +2992,23 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
   appendInteger( ext.getTransform2DPresentFlag(), 1 );
   if ( ext.getTransform2DPresentFlag() ) {
     const float inverseTransformMatrix3[8][3][3] = {
-        { { 1.00000f, 0.00000f, 0.00000f }, { 0.00000f, 1.00000f, 0.00000f },
-          { 0.00000f, 0.00000f, 1.00000f } },
-        { { 1.00000f, 0.00000f, 1.40200f }, { 1.00000f, -0.34000f, -0.71400f },
-          { 1.00000f, 1.77200f, 0.00000f } },
-        { { 1.00000f, 1.22474f, 0.70711f }, { 1.00000f, 0.00000f, -1.41422f },
-          { 1.00000f, -1.22474f, 0.70711f } },
-        { { 1.00000f, 0.00000f, 1.57480f }, { 1.00000f, -0.18733f, -0.46813f },
-          { 1.00000f, 1.85563f, 0.00000f } },
-        { { 1.00000f, 1.00000f, -1.00000f }, { 1.00000f, 0.00000f, 1.00000f },
-          { 1.00000f, -1.00000f, -1.00000f } },
+        { { 1.00000f, 0.00000f, 0.00000f }, { 0.00000f, 1.00000f, 0.00000f }, { 0.00000f, 0.00000f, 1.00000f } },
+        { { 1.00000f, 0.00000f, 1.40200f }, { 1.00000f, -0.34000f, -0.71400f }, { 1.00000f, 1.77200f, 0.00000f } },
+        { { 1.00000f, 1.22474f, 0.70711f }, { 1.00000f, 0.00000f, -1.41422f }, { 1.00000f, -1.22474f, 0.70711f } },
+        { { 1.00000f, 0.00000f, 1.57480f }, { 1.00000f, -0.18733f, -0.46813f }, { 1.00000f, 1.85563f, 0.00000f } },
+        { { 1.00000f, 1.00000f, -1.00000f }, { 1.00000f, 0.00000f, 1.00000f }, { 1.00000f, -1.00000f, -1.00000f } },
         {},
         {},
         {} };
-    const float inverseTransformMatrix2[8][2][2] = {
-        { { 1.0f, 0.0f }, { 0.0f, 1.0f } },
-        { { 1.0f, 0.0f }, { 0.0f, 1.0f } },
-        { { 1.0f, 1.0f }, { 1.0f, -1.0f } },
-        {},
-        {},
-        {},
-        {},
-        {} };
-    auto &transform = ext.getGs2DTransform();
+    const float       inverseTransformMatrix2[8][2][2] = { { { 1.0f, 0.0f }, { 0.0f, 1.0f } },
+                                                           { { 1.0f, 0.0f }, { 0.0f, 1.0f } },
+                                                           { { 1.0f, 1.0f }, { 1.0f, -1.0f } },
+                                                           {},
+                                                           {},
+                                                           {},
+                                                           {},
+                                                           {} };
+    auto             &transform                        = ext.getGs2DTransform();
     std::vector<bool> columnTransform( numShCoeffs, true );
     for ( size_t group = 0; group < transform.getTrRowNumGroups(); ++group ) {
       if ( transform.getKltFlag( group ) ) {
@@ -3026,9 +3021,7 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
       if ( columnTransform[coefficient] ) {
         const size_t type = transform.getTrColType( coefficient );
         for ( size_t row = 0; row < 3; ++row ) {
-          for ( size_t column = 0; column < 3; ++column ) {
-            appendFloat( inverseTransformMatrix3[type][row][column] );
-          }
+          for ( size_t column = 0; column < 3; ++column ) { appendFloat( inverseTransformMatrix3[type][row][column] ); }
         }
       }
     }
@@ -3043,9 +3036,8 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
       appendInteger( transform.getKltFlag( group ), 1 );
       if ( transform.getKltFlag( group ) ) {
         const size_t rowSize = 3 * groupSize;
-        const size_t kltSize = transform.getDimensionReductionEnableFlag()
-                                   ? transform.getNumOfRetainComponents( group )
-                                   : rowSize;
+        const size_t kltSize =
+            transform.getDimensionReductionEnableFlag() ? transform.getNumOfRetainComponents( group ) : rowSize;
         const bool dcGroup = groupSize == 1 && transform.getTrRowGroupIdx( group, 0 ) == 0;
         appendInteger( kltSize, 1 );
         for ( size_t row = 0; row < rowSize; ++row ) {
@@ -3063,8 +3055,8 @@ void PCCCodec::aapsApplicationByteString( std::vector<uint8_t> &stringByte, Atla
           for ( size_t column = 0; column < groupSize; ++column ) {
             const float value = groupSize == 3   ? inverseTransformMatrix3[type][row][column]
                                 : groupSize == 2 ? inverseTransformMatrix2[type][row][column]
-                                : row == column ? 1.0f
-                                                : 0.0f;
+                                : row == column  ? 1.0f
+                                                 : 0.0f;
             appendFloat( value );
           }
         }
@@ -3159,7 +3151,7 @@ void PCCCodec::atlasPatchApplicationByteString( std::vector<uint8_t>     &string
   } else if ( atlasPatchParams[p].patchType_ == PROJECTED ) {
     val = atlasPatchParams[p].patch45DegreeMode_ & 0xFF;
     stringByte.push_back( val );
-    size_t bSize = atlasPatchParams[p].patchPackingBlockSize_;
+    size_t       bSize    = atlasPatchParams[p].patchPackingBlockSize_;
     const size_t blockCnt = ( ( atlasPatchParams[p].patch2dSizeX_ + bSize - 1 ) / bSize ) *
                             ( ( atlasPatchParams[p].patch2dSizeY_ + bSize - 1 ) / bSize );
     for ( int m = 0; m < atlasPatchParams[p].aspsMapCountMinus1_ + 1; m++ ) {

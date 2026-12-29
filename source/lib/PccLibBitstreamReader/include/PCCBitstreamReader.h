@@ -220,7 +220,9 @@ class PCCBitstreamReader {
                                              PCCBitstream                  &bitstream );
 
   // 8.3.6.3	Atlas adaptation parameter set RBSP syntax
-  void atlasAdaptationParameterSetRbsp( AtlasAdaptationParameterSetRbsp &aaps, PCCBitstream &bitstream, bool recGs = false );
+  void atlasAdaptationParameterSetRbsp( AtlasAdaptationParameterSetRbsp &aaps,
+                                        PCCBitstream                    &bitstream,
+                                        bool                             recGs = false );
 
   // 8.3.6.4  Supplemental enhancement information Rbsp
   void seiRbsp( PCCHighLevelSyntax &syntax, PCCBitstream &bitstream, NalUnitType nalUnitType, PCCSEI &sei );

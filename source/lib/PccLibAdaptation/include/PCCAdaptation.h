@@ -56,7 +56,7 @@ static constexpr int kMaxShCoefficientCount = static_cast<int>( GSSphericalHarmo
 /// Max number of flattened SH components (coefficient sets x RGB).
 /// Equal to GsSphericalHarmonicsProperty::NUM_SH_COMPONENTS (bitstream-common), kept local
 /// to avoid coupling the adaptation layer to the bitstream-common library.
-static constexpr int kMaxShComponentCount = kMaxShCoefficientCount * 3;
+static constexpr int    kMaxShComponentCount       = kMaxShCoefficientCount * 3;
 static constexpr size_t kMaxGsShTransformGroupSize = 3;
 /**
  * @struct PCCAdaptationParameters
@@ -394,8 +394,8 @@ class PCCAdaptation {
   PCCAdaptation();
   ~PCCAdaptation();
   static PCCAdaptationParameters deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
-                                                    AtlasSequenceParameterSetRbsp &asps,
-                                                    AttributeInformation &attributeInfo );
+                                                   AtlasSequenceParameterSetRbsp   &asps,
+                                                   AttributeInformation            &attributeInfo );
   static void loadRotationDequantizationParameters( GsDequantization &dequant, PCCAdaptationParameters &params );
 
   /**

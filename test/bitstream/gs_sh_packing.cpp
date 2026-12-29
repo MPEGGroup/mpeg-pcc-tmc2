@@ -221,8 +221,8 @@ static bool testCtcGroupsWithGeometry() {
   initializeVps( hls, 1 );
   PCCGSHlsBuilder builder;
   builder.updateVps( hls, 64, 64, params );
-  auto &vps = hls.getVps();
-  auto &pin = vps.getVpsPackedVideoExtension().getPackingInformation( 0 );
+  auto &vps        = hls.getVps();
+  auto &pin        = vps.getVpsPackedVideoExtension().getPackingInformation( 0 );
   auto &attributes = vps.getAttributeInformation( 0 );
   return check( pin.getPackedMapCountMinus1() == 2 &&
                     getCtcPackedMapGroup( 0, pin, attributes ) == CtcPackedMapGroup::geometry &&
@@ -571,10 +571,10 @@ static bool testSpatialLodTiling() {
   source.getQuantizationGroupBitDepthDeltas() = { 0, 1 };
   PCCAdaptationParameters adaptationParams;
   adaptationParams.enableAdaptiveShQuantization_ = true;
-  PCCGSPatchGenerator     generator;
-  const auto              result = generator.generate( source, lodAssignment, params, adaptationParams );
-  const auto             &bboxes = generator.getLodRegionBBoxes();
-  const auto              key    = []( size_t tile, uint8_t lodMask ) { return std::make_pair( tile, lodMask ); };
+  PCCGSPatchGenerator generator;
+  const auto          result = generator.generate( source, lodAssignment, params, adaptationParams );
+  const auto         &bboxes = generator.getLodRegionBBoxes();
+  const auto          key    = []( size_t tile, uint8_t lodMask ) { return std::make_pair( tile, lodMask ); };
   if ( !check( result.mapWidth == 128 && result.mapHeight == 128 && bboxes.size() == 3 &&
                    bboxes.count( key( 0, 1 ) ) == 1 && bboxes.count( key( 0, 2 ) ) == 1 &&
                    bboxes.count( key( 1, 2 ) ) == 1,

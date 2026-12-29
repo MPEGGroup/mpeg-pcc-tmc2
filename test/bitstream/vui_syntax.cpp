@@ -23,15 +23,15 @@ static bool testBuilderAnchorWithoutDisplayBox() {
   PCCGSEncoderParameters params;
   params.aspsVuiParametersPresentFlag_ = true;
   params.vuiDisplayBoxInfoPresentFlag_ = false;
-  params.vuiAnchorPointPresentFlag_ = true;
-  params.vuiAnchorPointX_ = 7;
-  params.vuiAnchorPointY_ = 8;
-  params.vuiAnchorPointZ_ = 9;
+  params.vuiAnchorPointPresentFlag_    = true;
+  params.vuiAnchorPointX_              = 7;
+  params.vuiAnchorPointY_              = 8;
+  params.vuiAnchorPointZ_              = 9;
   PCCGSHlsBuilder builder;
   builder.replaceAtlasAspsHls( hls, params );
   auto &vui = hls.getAtlasSequenceParameterSet( 1 ).getVuiParameters();
-  if ( vui.getDisplayBoxInfoPresentFlag() || !vui.getAnchorPointPresentFlag() ||
-       vui.getAnchorPoint( 0 ) != 7 || vui.getAnchorPoint( 1 ) != 8 || vui.getAnchorPoint( 2 ) != 9 ) {
+  if ( vui.getDisplayBoxInfoPresentFlag() || !vui.getAnchorPointPresentFlag() || vui.getAnchorPoint( 0 ) != 7 ||
+       vui.getAnchorPoint( 1 ) != 8 || vui.getAnchorPoint( 2 ) != 9 ) {
     std::cerr << "GS HLS builder lost anchor point without a display box\n";
     return false;
   }
@@ -40,7 +40,7 @@ static bool testBuilderAnchorWithoutDisplayBox() {
 
 static bool testHrd( int mode ) {
   HrdParameters source;
-  std::string bits;
+  std::string   bits;
   if ( mode == 0 ) {
     source.setFixedAtlasRateGeneralFlag( 0, true );
     source.setFixedAtlasRateWithinCasFlag( 0, false );
@@ -91,7 +91,7 @@ static bool testHrd( int mode ) {
   }
   const std::string sentinel = "10110";
 
-  PCCBitstream written;
+  PCCBitstream       written;
   PCCBitstreamWriter writer;
   writer.hrdParameters( written, source );
   written.write( 22, 5 );
@@ -114,9 +114,14 @@ static bool testHrd( int mode ) {
   bool ok = decoded.getFixedAtlasRateGeneralFlag( 0 ) == ( mode == 0 || mode == 4 ) &&
             decoded.getFixedAtlasRateWithinCasFlag( 0 ) == ( mode == 0 || mode == 2 || mode == 4 ) &&
             decoded.getLowDelayFlag( 0 ) == ( mode == 1 ) &&
-            decoded.getCabCntMinus1( 0 ) == ( mode == 1 ? 0u : mode == 2 ? 1u : mode == 4 ? 31u : 2u ) &&
+            decoded.getCabCntMinus1( 0 ) == ( mode == 1   ? 0u
+                                              : mode == 2 ? 1u
+                                              : mode == 4 ? 31u
+                                                          : 2u ) &&
             ( mode == 1 || mode == 3 ||
-              decoded.getElementalDurationInTcMinus1( 0 ) == ( mode == 0 ? 4u : mode == 2 ? 2u : 2047u ) );
+              decoded.getElementalDurationInTcMinus1( 0 ) == ( mode == 0   ? 4u
+                                                               : mode == 2 ? 2u
+                                                                           : 2047u ) );
   if ( mode == 1 ) {
     auto &nal = decoded.getHdrSubLayerParameters( 0, 0 );
     auto &acl = decoded.getHdrSubLayerParameters( 1, 0 );
@@ -153,20 +158,20 @@ static bool testVuiWithHrd() {
   source.setAnchorPoint( 1, 8 );
   source.setAnchorPoint( 2, 9 );
 
-  PCCBitstream encoded;
+  PCCBitstream       encoded;
   PCCBitstreamWriter writer;
   writer.vuiParameters( encoded, source, 3 );
   encoded.write( 22, 5 );
   encoded.beginning();
   VUIParameters decoded;
   PCCBitstreamReader::vuiParameters( encoded, decoded, 3 );
-  auto &actual = decoded.getHrdParameters();
-  const bool ok = decoded.getTimingInfoPresentFlag() && decoded.getNumUnitsInTick() == 3000 &&
-                  decoded.getTimeScale() == 90000 && decoded.getHrdParametersPresentFlag() &&
-                  actual.getFixedAtlasRateGeneralFlag( 0 ) && actual.getFixedAtlasRateWithinCasFlag( 0 ) &&
-                  actual.getElementalDurationInTcMinus1( 0 ) == 10 && actual.getCabCntMinus1( 0 ) == 3 &&
-                  decoded.getAnchorPointPresentFlag() && decoded.getAnchorPoint( 0 ) == 7 &&
-                  decoded.getAnchorPoint( 1 ) == 8 && decoded.getAnchorPoint( 2 ) == 9 && encoded.read( 5 ) == 22;
+  auto      &actual = decoded.getHrdParameters();
+  const bool ok     = decoded.getTimingInfoPresentFlag() && decoded.getNumUnitsInTick() == 3000 &&
+                      decoded.getTimeScale() == 90000 && decoded.getHrdParametersPresentFlag() &&
+                      actual.getFixedAtlasRateGeneralFlag( 0 ) && actual.getFixedAtlasRateWithinCasFlag( 0 ) &&
+                      actual.getElementalDurationInTcMinus1( 0 ) == 10 && actual.getCabCntMinus1( 0 ) == 3 &&
+                      decoded.getAnchorPointPresentFlag() && decoded.getAnchorPoint( 0 ) == 7 &&
+                      decoded.getAnchorPoint( 1 ) == 8 && decoded.getAnchorPoint( 2 ) == 9 && encoded.read( 5 ) == 22;
   if ( !ok ) { std::cerr << "VUI with HRD round trip failed\n"; }
   return ok;
 }
@@ -207,7 +212,7 @@ static bool testVui( bool resolution, bool display, bool anchor ) {
   bits += anchor ? "1011110001001" : "0";
   const std::string sentinel = "10110";
 
-  PCCBitstream written;
+  PCCBitstream       written;
   PCCBitstreamWriter writer;
   writer.vuiParameters( written, source, 3 );
   written.write( 22, 5 );
@@ -226,35 +231,35 @@ static bool testVui( bool resolution, bool display, bool anchor ) {
   VUIParameters decoded;
   PCCBitstreamReader::vuiParameters( encoded, decoded, 3 );
   auto &actual = decoded.getMaxCodedVideoResolution();
-  auto &coord = decoded.getCoordinateSystemParameters();
+  auto &coord  = decoded.getCoordinateSystemParameters();
   bool ok = decoded.getMaxCodedVideoResolutionPresentFlag() == resolution &&
-            ( !resolution || ( actual.getOccupancyResolutionPresentFlag() &&
-                               actual.getGeometryResolutionPresentFlag() && actual.getAttributeResolutionPresentFlag() &&
-                               actual.getOccupancyWidth() == 1 && actual.getOccupancyHeight() == 2 &&
-                               actual.getGeometryWidth() == 3 && actual.getGeometryHeight() == 4 &&
-                               actual.getAttributeWidth() == 5 && actual.getAttributeHeight() == 6 ) ) &&
+            ( !resolution ||
+              ( actual.getOccupancyResolutionPresentFlag() && actual.getGeometryResolutionPresentFlag() &&
+                actual.getAttributeResolutionPresentFlag() && actual.getOccupancyWidth() == 1 &&
+                actual.getOccupancyHeight() == 2 && actual.getGeometryWidth() == 3 && actual.getGeometryHeight() == 4 &&
+                actual.getAttributeWidth() == 5 && actual.getAttributeHeight() == 6 ) ) &&
             decoded.getCoordinateSystemParametersPresentFlag() && coord.getForwardAxis() == 2 &&
             coord.getDeltaLeftAxis() == 1 && coord.getForwardSign() == 1 && coord.getLeftSign() == 0 &&
             coord.getUpSign() == 1 && decoded.getUnitInMetresFlag() &&
             decoded.getDisplayBoxInfoPresentFlag() == display && decoded.getAnchorPointPresentFlag() == anchor;
   for ( size_t d = 0; d < 3; ++d ) {
-    ok = ok && ( !display || ( decoded.getDisplayBoxOrigin( d ) == d + 1 &&
-                               decoded.getDisplayBoxSize( d ) == d + 4 ) ) &&
+    ok = ok &&
+         ( !display || ( decoded.getDisplayBoxOrigin( d ) == d + 1 && decoded.getDisplayBoxSize( d ) == d + 4 ) ) &&
          ( !anchor || decoded.getAnchorPoint( d ) == d + 7 );
   }
   ok = ok && encoded.read( 5 ) == 22;
   if ( !ok ) {
-    std::cerr << "VUI reader mismatch: resolution=" << resolution << " display=" << display
-              << " anchor=" << anchor << '\n';
+    std::cerr << "VUI reader mismatch: resolution=" << resolution << " display=" << display << " anchor=" << anchor
+              << '\n';
   }
   return ok;
 }
 
 static void testInvalidHrd( const std::string &mode ) {
-  const bool reader = mode.find( "reader" ) != std::string::npos;
-  const bool duration = mode.find( "duration" ) != std::string::npos;
+  const bool    reader   = mode.find( "reader" ) != std::string::npos;
+  const bool    duration = mode.find( "duration" ) != std::string::npos;
   HrdParameters hrd;
-  PCCBitstream bits;
+  PCCBitstream  bits;
   if ( mode == "hrd-missing-nal-writer" || mode == "hrd-missing-acl-writer" ) {
     hrd.setNalParametersPresentFlag( mode == "hrd-missing-nal-writer" );
     hrd.setAclParametersPresentFlag( mode == "hrd-missing-acl-writer" );

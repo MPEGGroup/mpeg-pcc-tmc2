@@ -104,11 +104,11 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
                           PCCLogger                     &logger ) {
   // Per-frame copy: automatic packed maps may promote separately coded geometry into packed maps.
   PCCGSEncoderParameters params = requestedParams;
-  if ( params.automaticPackedMapsCtcQpGroups_ &&
-       ( !params.automaticPackedMaps_ || !params.packAttributes_ || params.packQP_.empty() ||
-         params.packQP_.size() > 2 ) ) {
+  if ( params.automaticPackedMapsCtcQpGroups_ && ( !params.automaticPackedMaps_ || !params.packAttributes_ ||
+                                                   params.packQP_.empty() || params.packQP_.size() > 2 ) ) {
     std::cerr << "CTC packed-map groups require automatic attribute packing "
-                 "and one or two packQP values." << std::endl;
+                 "and one or two packQP values."
+              << std::endl;
     return -1;
   }
   if ( params.automaticPackedMaps_ ) {
@@ -274,20 +274,19 @@ int PCCGSEncoder::encode( const PCCPointSet3            &inputPointCloud,
       }
     } else {
       frameTierFlag = params.tierFlag_ == 1;
-      levelFits = PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, frameTierFlag );
+      levelFits     = PCCGSConformance::levelFits( levelMetrics, frameLevelIdc, frameTierFlag );
     }
   }
 
   if ( !levelFits ) {
     if ( requiredLevelIdc_ != 255 ) {
       std::cerr << "WARNING: No requested GS level/tier satisfies the measured one-second window"
-                << " (splats/frame=" << levelMetrics.maxGSSize
-                << ", splats/window=" << levelMetrics.maxGSPerSecond
+                << " (splats/frame=" << levelMetrics.maxGSSize << ", splats/window=" << levelMetrics.maxGSPerSecond
                 << ", raw patches/window=" << levelMetrics.maxRawPatchesPerSecond
                 << ", max picture samples=" << levelMetrics.maxPictureSize
                 << ", luma samples/window=" << levelMetrics.aggregateLumaSampleRate
-                << ", video kbit/window=" << levelMetrics.aggregateBitrateKbps
-                << ", maps=" << levelMetrics.mapCount << ", attributes=" << levelMetrics.attributeCount
+                << ", video kbit/window=" << levelMetrics.aggregateBitrateKbps << ", maps=" << levelMetrics.mapCount
+                << ", attributes=" << levelMetrics.attributeCount
                 << ", max attribute dimensions=" << levelMetrics.maxAttributeDimension << ").\n"
                 << "Continuing with level_idc=255 (level 8.5). This does not indicate GS profile conformance; "
                    "D20 permits level 8.5 only for GS Still."

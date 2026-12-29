@@ -2780,8 +2780,8 @@ void PCCBitstreamWriter::hrdParameters( PCCBitstream &bitstream, HrdParameters &
     } else {
       WRITE_CODE( hp.getLowDelayFlag( i ), 1 );  // u(1)
     }
-    const bool lowDelay = !fixedWithinCas && hp.getLowDelayFlag( i );
-    const size_t cabCnt = lowDelay ? 0 : hp.getCabCntMinus1( i );
+    const bool   lowDelay = !fixedWithinCas && hp.getLowDelayFlag( i );
+    const size_t cabCnt   = lowDelay ? 0 : hp.getCabCntMinus1( i );
     if ( cabCnt > 31 ) {
       fprintf( stderr, "Invalid HRD CAB count: exceeds 31\n" );
       exit( EXIT_FAILURE );
@@ -2896,8 +2896,8 @@ void PCCBitstreamWriter::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
     exit( EXIT_FAILURE );
   }
   uint32_t numShCoeffs( 0 ), numShComps( 0 );
-  auto &dequant   = ext.getGsDequantization();
-  int   numLevels = dequant.getShNumLvl();
+  auto    &dequant   = ext.getGsDequantization();
+  int      numLevels = dequant.getShNumLvl();
   if ( numLevels > 16 ) {
     std::cerr << "Error: spherical harmonics band count exceeds 16." << std::endl;
     exit( EXIT_FAILURE );
@@ -3084,10 +3084,10 @@ void PCCBitstreamWriter::gsShProperty( PCCBitstream                 &bitstream,
 }
 
 // H.8.3.6.3.7	Gaussian splat spherical harmonics transform syntax
-void PCCBitstreamWriter::gs2DTransform( PCCBitstream                       &bitstream,
-                                        Gs2DTransform                      &gs2DTransform,
+void PCCBitstreamWriter::gs2DTransform( PCCBitstream  &bitstream,
+                                        Gs2DTransform &gs2DTransform,
                                         const GsSphericalHarmonicsProperty &,
-                                        uint32_t                            numShCoeffs ) {
+                                        uint32_t numShCoeffs ) {
   TRACE_BITSTREAM_IN( "%s", __func__ );
   uint32_t numBits = static_cast<uint32_t>( ceilLog2( numShCoeffs + 1 ) );
   WRITE_CODE( gs2DTransform.getTrRowNumGroups(), numBits );

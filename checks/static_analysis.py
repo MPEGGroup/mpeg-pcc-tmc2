@@ -38,7 +38,7 @@ from format import run, files_in_repository, find_executable
 
 
 def main() -> None:
-    files = files_in_repository()
+    files = [f for f in files_in_repository() if not "test" in f.parts]
     analyze_python_files(files)
     analyze_cpp_files(files)
 

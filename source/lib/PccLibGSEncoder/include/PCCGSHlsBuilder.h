@@ -51,12 +51,12 @@ namespace pcc {
 class PCCGSHlsBuilder {
  public:
   struct AtlasTile {
-    size_t x;
-    size_t y;
-    size_t width;
-    size_t height;
-    size_t usedWidth;  // 64-aligned extent covered by the tile's patches; 0 for an empty tile
-    size_t usedHeight;
+    size_t  x;
+    size_t  y;
+    size_t  width;
+    size_t  height;
+    size_t  usedWidth;  // 64-aligned extent covered by the tile's patches; 0 for an empty tile
+    size_t  usedHeight;
     uint8_t lodMasks = 0;  // union of the LoD masks of the tile's patches
   };
 

@@ -153,8 +153,8 @@ PCCGSVideoFrames PCCGSMapGenerator::generate( const PCCPointSet3                
             size_t partitionIdx  = region.getAttrPartitionIndex();
             auto   attributeType = vps.getAttributeInformation( ATLAS_INDEX ).getAttributeTypeId( attributeIdx );
             size_t channelCount  = vps.getAttributeInformation( ATLAS_INDEX )
-                                      .getAttributePartitionChannelsMinus1( attributeIdx, partitionIdx ) +
-                                  1;
+                                       .getAttributePartitionChannelsMinus1( attributeIdx, partitionIdx ) +
+                                   1;
             generateAttributeMapsForRegion( source, patches, frame, attributeType, channelCount, partitionIdx, topLeftX,
                                             topLeftY, region.getUnpackTopLeftX(), region.getUnpackTopLeftY(),
                                             region.getTileId(), true );

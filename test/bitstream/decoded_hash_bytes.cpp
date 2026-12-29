@@ -31,7 +31,7 @@ static bool check( const std::vector<uint8_t> &actual, const std::vector<uint8_t
 }
 
 static bool testAapsFlagsAndCanonicalFloatBits() {
-  PCCCodec codec;
+  PCCCodec                        codec;
   AtlasAdaptationParameterSetRbsp aaps;
   aaps.setVpccGsExtensionFlag( true );
   auto &extension = aaps.getAapsVpccGsExtension();
@@ -56,10 +56,10 @@ static bool testAapsFlagsAndCanonicalFloatBits() {
 }
 
 static bool testPredictionByteOrder() {
-  PCCCodec codec;
+  PCCCodec                        codec;
   AtlasAdaptationParameterSetRbsp aaps;
   aaps.setVpccGsExtensionFlag( true );
-  auto &extension = aaps.getAapsVpccGsExtension();
+  auto &extension      = aaps.getAapsVpccGsExtension();
   auto &dequantization = extension.getGsDequantization();
   dequantization.setShNumLvl( 1 );
   dequantization.setShNumChan( 0, 3 );
@@ -73,13 +73,12 @@ static bool testPredictionByteOrder() {
 
   std::vector<uint8_t> actual;
   codec.aapsApplicationByteString( actual, aaps );
-  const std::vector<uint8_t> expected = {
-      3, 1, 0, 0, 1, 1, 0, 0, 0, 0xC0, 0x3F, 2, 0, 0, 0, 0, 0, 0, 0 };
+  const std::vector<uint8_t> expected = { 3, 1, 0, 0, 1, 1, 0, 0, 0, 0xC0, 0x3F, 2, 0, 0, 0, 0, 0, 0, 0 };
   return check( actual, expected, "AAPS SH prediction byte order" );
 }
 
 static bool testDequantTransitionDeltaAndGeometrySegmentSize() {
-  PCCCodec codec;
+  PCCCodec                        codec;
   AtlasAdaptationParameterSetRbsp aaps;
   aaps.setVpccGsExtensionFlag( true );
   auto &extension = aaps.getAapsVpccGsExtension();
@@ -120,10 +119,10 @@ static bool testDequantTransitionDeltaAndGeometrySegmentSize() {
 }
 
 static bool testInverseColumnTransformBytes() {
-  PCCCodec codec;
+  PCCCodec                        codec;
   AtlasAdaptationParameterSetRbsp aaps;
   aaps.setVpccGsExtensionFlag( true );
-  auto &extension = aaps.getAapsVpccGsExtension();
+  auto &extension      = aaps.getAapsVpccGsExtension();
   auto &dequantization = extension.getGsDequantization();
   dequantization.setShNumLvl( 1 );
   dequantization.setShNumChan( 0, 3 );
@@ -143,10 +142,10 @@ static bool testInverseColumnTransformBytes() {
 }
 
 static bool testReducedKltBytes() {
-  PCCCodec codec;
+  PCCCodec                        codec;
   AtlasAdaptationParameterSetRbsp aaps;
   aaps.setVpccGsExtensionFlag( true );
-  auto &extension = aaps.getAapsVpccGsExtension();
+  auto &extension      = aaps.getAapsVpccGsExtension();
   auto &dequantization = extension.getGsDequantization();
   dequantization.setShNumLvl( 1 );
   dequantization.setShNumChan( 0, 3 );
@@ -175,10 +174,10 @@ static bool testReducedKltBytes() {
 }
 
 static bool testProjectedPatchApplicationAndTileTypeWidth() {
-  PCCCodec codec;
+  PCCCodec                 codec;
   std::vector<PatchParams> atlasPatchParams( 1 );
-  atlasPatchParams[0].patchType_          = PROJECTED;
-  atlasPatchParams[0].patch45DegreeMode_  = 2;
+  atlasPatchParams[0].patchType_         = PROJECTED;
+  atlasPatchParams[0].patch45DegreeMode_ = 2;
   std::vector<uint8_t> actual;
   codec.atlasPatchApplicationByteString( actual, 0, atlasPatchParams );
   if ( !check( actual, { 0, 2 }, "Atlas projected patch application" ) ) { return false; }

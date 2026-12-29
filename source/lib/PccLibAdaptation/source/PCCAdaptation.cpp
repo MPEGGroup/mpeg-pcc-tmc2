@@ -53,46 +53,46 @@
 
 namespace pcc {
 
-void PCCAdaptation::loadRotationDequantizationParameters( GsDequantization        &dequant,
-                                                         PCCAdaptationParameters &params ) {
+void PCCAdaptation::loadRotationDequantizationParameters( GsDequantization &dequant, PCCAdaptationParameters &params ) {
   params.rotQuaternionRepresentationType_ = dequant.getRotQuaternionRepresentationTypeFlag();
   const size_t rotationDim                = params.rotQuaternionRepresentationType_ ? 4 : 3;
   for ( size_t axis = 0; axis < rotationDim; ++axis ) {
-    const size_t rangeAxis = dequant.getRotSameMinMaxFlag() ? 0 : axis;
-    const size_t index     = params.rotationRangeIndex( axis );
+    const size_t rangeAxis             = dequant.getRotSameMinMaxFlag() ? 0 : axis;
+    const size_t index                 = params.rotationRangeIndex( axis );
     params.computedRotationMin_[index] = dequant.getMinRotation( rangeAxis );
     params.computedRotationMax_[index] = dequant.getMaxRotation( rangeAxis );
   }
 }
 
 PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParameterSetRbsp &aaps,
-                                                         AtlasSequenceParameterSetRbsp &asps,
-                                                         AttributeInformation &attributeInfo ) {
+                                                         AtlasSequenceParameterSetRbsp   &asps,
+                                                         AttributeInformation            &attributeInfo ) {
   PCCAdaptationParameters params;
-  auto &ext = aaps.getAapsVpccGsExtension();
-  auto &dequant = ext.getGsDequantization();
-  size_t shComponents = 0;
+  auto                   &ext          = aaps.getAapsVpccGsExtension();
+  auto                   &dequant      = ext.getGsDequantization();
+  size_t                  shComponents = 0;
   for ( size_t band = 0; band < dequant.getShNumLvl(); ++band ) { shComponents += dequant.getShNumChan( band ); }
   if ( shComponents > kMaxShComponentCount || shComponents % 3 != 0 ) {
     throw std::invalid_argument( "Unsupported spherical harmonics component count in adaptation parameters" );
   }
   params.shCoefficientCount_ = shComponents / 3;
   if ( ext.getDequantizationPresentFlag() && dequant.getDequantizationType() == 0 ) {
-    params.positionBitDepth_ = asps.getGeometry3dBitdepthMinus1() + 1;
-    params.enableOpacityQuantization_ = dequant.getOpacityPresentFlag();
-    params.enableShQuantization_ = dequant.getShPresentFlag();
-    params.enableScaleQuantization_ = dequant.getScalePresentFlag();
+    params.positionBitDepth_           = asps.getGeometry3dBitdepthMinus1() + 1;
+    params.enableOpacityQuantization_  = dequant.getOpacityPresentFlag();
+    params.enableShQuantization_       = dequant.getShPresentFlag();
+    params.enableScaleQuantization_    = dequant.getScalePresentFlag();
     params.enableRotationQuantization_ = dequant.getRotationPresentFlag();
-    params.encodeLinearOpacity_ = ext.getLinearOpacityFlag();
+    params.encodeLinearOpacity_        = ext.getLinearOpacityFlag();
     for ( size_t axis = 0; axis < 3; ++axis ) {
       params.computedPositionMin_[axis] = dequant.getMinPosition( axis );
       params.computedPositionMax_[axis] = dequant.getMaxPosition( axis );
     }
     if ( params.enableOpacityQuantization_ ) {
-      params.computedOpacityMin_ = dequant.getMinOpacity();
-      params.computedOpacityMax_ = dequant.getMaxOpacity();
+      params.computedOpacityMin_                  = dequant.getMinOpacity();
+      params.computedOpacityMax_                  = dequant.getMaxOpacity();
       params.enableOpacityNonUniformQuantization_ = dequant.getOpacityMultipleRegionsEnableFlag();
-      const size_t regionCount = params.enableOpacityNonUniformQuantization_ ? dequant.getOpacityNumQuantRegionsMinus1() : 0;
+      const size_t regionCount =
+          params.enableOpacityNonUniformQuantization_ ? dequant.getOpacityNumQuantRegionsMinus1() : 0;
       params.opacityNumRegionsMinus1_ = regionCount;
       if ( regionCount > 0 ) {
         for ( size_t region = 0; region < regionCount; ++region ) {
@@ -107,25 +107,27 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
       size_t component = 0;
       for ( size_t level = 0; level < dequant.getShNumLvl(); ++level ) {
         for ( size_t channel = 0; channel < dequant.getShNumChan( level ); ++channel, ++component ) {
-          const size_t rangeLevel = dequant.getShSameMinMaxFlag() ? 0 : level;
-          const size_t rangeChannel = dequant.getShSameMinMaxFlag() ? 0 : channel;
+          const size_t rangeLevel                             = dequant.getShSameMinMaxFlag() ? 0 : level;
+          const size_t rangeChannel                           = dequant.getShSameMinMaxFlag() ? 0 : channel;
           params.computedShMin_[component / 3][component % 3] = dequant.getMinSh( rangeLevel, rangeChannel );
           params.computedShMax_[component / 3][component % 3] = dequant.getMaxSh( rangeLevel, rangeChannel );
-          const bool sharedCount = dequant.getShMultipleRegionsEnableFlag() && dequant.getShSameNumRegionMius1Flag();
-          const size_t regionCount = dequant.getShMultipleRegionsEnableFlag() ?
-              dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level, sharedCount ? 0 : channel ) : 0;
+          const bool   sharedCount = dequant.getShMultipleRegionsEnableFlag() && dequant.getShSameNumRegionMius1Flag();
+          const size_t regionCount =
+              dequant.getShMultipleRegionsEnableFlag()
+                  ? dequant.getNumQuantRegionsMinus1( sharedCount ? 0 : level, sharedCount ? 0 : channel )
+                  : 0;
           params.shNumRegionsMinus1_.push_back( regionCount );
           if ( regionCount > 0 ) {
             params.enableShNonUniformQuantization_ = true;
-            const bool sharedPoint = sharedCount && dequant.getShSameQuantRegionTransitionPointFlag();
-            const bool sharedStep = sharedCount && dequant.getShSameRegionStepSizeFlag();
+            const bool sharedPoint                 = sharedCount && dequant.getShSameQuantRegionTransitionPointFlag();
+            const bool sharedStep                  = sharedCount && dequant.getShSameRegionStepSizeFlag();
             for ( size_t region = 0; region < regionCount; ++region ) {
-              params.shTransitionPoints_.push_back( dequant.getQuantRegionTransitionPoint(
-                  sharedPoint ? 0 : level, sharedPoint ? 0 : channel, region ) );
+              params.shTransitionPoints_.push_back(
+                  dequant.getQuantRegionTransitionPoint( sharedPoint ? 0 : level, sharedPoint ? 0 : channel, region ) );
             }
             for ( size_t region = 0; region < regionCount; ++region ) {
-              params.shStepSizes_.push_back( dequant.getRegionStepSize(
-                  sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
+              params.shStepSizes_.push_back(
+                  dequant.getRegionStepSize( sharedStep ? 0 : level, sharedStep ? 0 : channel, region ) );
             }
           }
           params.shStepSizes_.push_back( -1.0 );
@@ -135,16 +137,18 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
     if ( params.enableScaleQuantization_ ) {
       params.enableScaleNonUniformQuantization_ = dequant.getScaleMultipleRegionsEnableFlag();
       for ( size_t axis = 0; axis < 3; ++axis ) {
-        const size_t rangeAxis = dequant.getScaleSameMinMaxFlag() ? 0 : axis;
+        const size_t rangeAxis         = dequant.getScaleSameMinMaxFlag() ? 0 : axis;
         params.computedScaleMin_[axis] = dequant.getMinScale( rangeAxis );
         params.computedScaleMax_[axis] = dequant.getMaxScale( rangeAxis );
-        const bool sharedCount = params.enableScaleNonUniformQuantization_ && dequant.getScaleSameNumQuantRegionMinus1_();
-        const size_t regionCount = params.enableScaleNonUniformQuantization_ ?
-            dequant.getScaleNumQuantRegionsMinus1( sharedCount ? 0 : axis ) : 0;
+        const bool sharedCount =
+            params.enableScaleNonUniformQuantization_ && dequant.getScaleSameNumQuantRegionMinus1_();
+        const size_t regionCount = params.enableScaleNonUniformQuantization_
+                                       ? dequant.getScaleNumQuantRegionsMinus1( sharedCount ? 0 : axis )
+                                       : 0;
         params.scaleNumRegionsMinus1_.push_back( regionCount );
         if ( regionCount > 0 ) {
           const size_t pointAxis = sharedCount && dequant.getScaleSameQuantRegionTransitionPoint_() ? 0 : axis;
-          const size_t stepAxis = sharedCount && dequant.getScaleSameRegionStepSize_() ? 0 : axis;
+          const size_t stepAxis  = sharedCount && dequant.getScaleSameRegionStepSize_() ? 0 : axis;
           for ( size_t region = 0; region < regionCount; ++region ) {
             params.scaleTransitionPoints_.push_back( dequant.getScaleQuantRegionTransitionPoint( pointAxis, region ) );
           }
@@ -155,9 +159,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
         }
       }
     }
-    if ( params.enableRotationQuantization_ ) {
-      loadRotationDequantizationParameters( dequant, params );
-    }
+    if ( params.enableRotationQuantization_ ) { loadRotationDequantizationParameters( dequant, params ); }
     for ( size_t attribute = 0; attribute < attributeInfo.getAttributeCount(); ++attribute ) {
       const uint32_t bitDepth = attributeInfo.getAttribute2dBitdepthMinus1( attribute ) + 1;
       switch ( attributeInfo.getAttributeTypeId( attribute ) ) {
@@ -170,7 +172,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
     }
   }
   if ( ext.getShPropertyPresentFlag() ) {
-    auto &property = ext.getGsShProperty();
+    auto &property                = ext.getGsShProperty();
     params.shExplicitMappingFlag_ = property.getShExplicitMappingFlag();
     if ( params.shExplicitMappingFlag_ ) {
       params.shMappingTable_.fill( 0 );
@@ -181,27 +183,31 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
       params.shTotalRetainedComponents_ = std::min( uint32_t{ 48 }, property.getTotalCodedComponentsMinus1() + 1 );
     }
     if ( ext.getTransform2DPresentFlag() ) {
-      auto &transform = ext.getGs2DTransform();
-      params.gsdTransform2dPresentFlag_ = true;
+      auto &transform                    = ext.getGs2DTransform();
+      params.gsdTransform2dPresentFlag_  = true;
       params.enableShDimensionReduction_ = transform.getDimensionReductionEnableFlag();
       for ( size_t groupIndex = 0; groupIndex < transform.getTrRowNumGroups(); ++groupIndex ) {
-        const size_t groupSize = transform.getRowTrSizeMinus1( groupIndex ) + size_t{ 1 };
+        const size_t     groupSize = transform.getRowTrSizeMinus1( groupIndex ) + size_t{ 1 };
         std::vector<int> group( groupSize );
-        for ( size_t entry = 0; entry < groupSize; ++entry ) { group[entry] = transform.getTrRowGroupIdx( groupIndex, entry ); }
+        for ( size_t entry = 0; entry < groupSize; ++entry ) {
+          group[entry] = transform.getTrRowGroupIdx( groupIndex, entry );
+        }
         params.shTrGrpRow_.push_back( group );
         params.shKltFlag_.push_back( transform.getKltFlag( groupIndex ) );
         params.shTrTypeRow_.push_back( transform.getTrRowType( groupIndex ) );
         if ( transform.getKltFlag( groupIndex ) ) {
           PCCAdaptationParameters::PCCKltParameters klt;
-          const size_t rowSize = 3 * groupSize;
-          const bool dcGroup = groupSize == 1 && group[0] == 0;
+          const size_t                              rowSize = 3 * groupSize;
+          const bool                                dcGroup = groupSize == 1 && group[0] == 0;
           klt.eigvec.resize( rowSize, std::vector<double>( rowSize ) );
           klt.mean.resize( rowSize );
           klt.sigma.resize( rowSize );
           for ( size_t row = 0; row < rowSize; ++row ) {
-            for ( size_t column = 0; column < rowSize; ++column ) { klt.eigvec[row][column] = transform.getKltCoeff( groupIndex, row, column ); }
+            for ( size_t column = 0; column < rowSize; ++column ) {
+              klt.eigvec[row][column] = transform.getKltCoeff( groupIndex, row, column );
+            }
             klt.sigma[row] = dcGroup ? 1.0f : transform.getKltStdDev( groupIndex, row );
-            klt.mean[row] = transform.getKltMean( groupIndex, row );
+            klt.mean[row]  = transform.getKltMean( groupIndex, row );
           }
           params.shKltParams_.push_back( klt );
         }
@@ -212,18 +218,20 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
           params.shNumRetainComponents_.push_back( retain );
         }
       }
-      for ( size_t coefficient = 0; coefficient < 16; ++coefficient ) { params.shTrTypeCol_.push_back( transform.getTrColType( coefficient ) ); }
+      for ( size_t coefficient = 0; coefficient < 16; ++coefficient ) {
+        params.shTrTypeCol_.push_back( transform.getTrColType( coefficient ) );
+      }
       if ( params.enableShDimensionReduction_ && !params.shExplicitMappingFlag_ ) {
         params.shTotalRetainedComponents_ = static_cast<int>( PCCAdaptation().buildRetainedMap( params ).size() );
       }
     }
   }
   if ( ext.getPredEnableFlag() ) {
-    auto &prediction = ext.getGsPrediction();
+    auto &prediction            = ext.getGsPrediction();
     params.shPredictionEnabled_ = true;
     params.shPredictionEntries_.resize( prediction.getShNumComponents() );
     for ( size_t component = 0; component < params.shPredictionEntries_.size(); ++component ) {
-      auto &entry = params.shPredictionEntries_[component];
+      auto &entry         = params.shPredictionEntries_[component];
       entry.usePrediction = prediction.getUsePredictionFlag( component );
       if ( entry.usePrediction ) {
         entry.numPredSrcMinus1 = prediction.getNumPredSrcMinus1( component );
@@ -236,7 +244,7 @@ PCCAdaptationParameters PCCAdaptation::deriveParameters( AtlasAdaptationParamete
   }
   params.enableAdaptiveShQuantization_ = ext.getAdaptiveQuantizationEnableFlag();
   if ( ext.getScaleTransformPresentFlag() ) {
-    auto &transform = ext.getGsScaleTransform();
+    auto &transform                   = ext.getGsScaleTransform();
     params.enableScalePowerTransform_ = true;
     for ( size_t axis = 0; axis < 3; ++axis ) {
       params.computedScalePower_[axis] = transform.getScalePower( transform.getSamePowerTransformFlag() ? 0 : axis );
@@ -942,8 +950,7 @@ bool PCCAdaptation::adapt( const PCCPointSetGS     &inputPointCloud,
           } else {
             for ( int i = 3; i < static_cast<int>( shCoefCount * 3 ); ++i ) { acIndices.push_back( i ); }
           }
-          std::sort( acIndices.begin(), acIndices.end(),
-                     [&stddev]( int a, int b ) { return stddev[a] > stddev[b]; } );
+          std::sort( acIndices.begin(), acIndices.end(), [&stddev]( int a, int b ) { return stddev[a] > stddev[b]; } );
 
           params.shMappingTable_.fill( 0 );
           params.shMappingTable_[0] = 0;  // DC: SH level 0, channel 0
@@ -2013,8 +2020,9 @@ bool PCCAdaptation::quantizeSphericalHarmonics( const PCCPointSetGS     &input,
             double base_real = reg.region_start_real[region_idx];
             double q_vals    = ( sh[l][ch] - base_real ) / step_vec + prev_idx;
             if ( params.enableAdaptiveShQuantization_ ) { q_vals = q_vals / exp2( bitDepth - pointBitDepth ); }
-            q_vals     = std::round( q_vals );
-            qSh[l][ch] = static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( pointMaxIndex ), q_vals ) ) );
+            q_vals = std::round( q_vals );
+            qSh[l][ch] =
+                static_cast<uint16_t>( std::max( 0.0, std::min( static_cast<double>( pointMaxIndex ), q_vals ) ) );
           }
         } else {
           double norm = normalizeToUnit( sh[l][ch], params.computedShMin_[l][ch], params.computedShMax_[l][ch] );
@@ -3024,14 +3032,14 @@ void PCCAdaptation::computeDimensionReductionParams( const PCCPointSetGS     &po
 
 std::vector<std::pair<int, int>> PCCAdaptation::buildRetainedMap( const PCCAdaptationParameters &params ) const {
   std::vector<std::pair<int, int>> retainedMap;
-  std::vector<bool> grouped( params.shCoefficientCount_, false );
+  std::vector<bool>                grouped( params.shCoefficientCount_, false );
 
   for ( size_t gi = 0; gi < params.shTrGrpRow_.size(); ++gi ) {
     const auto &groupidx = params.shTrGrpRow_[gi];
     for ( int coefficient : groupidx ) {
       if ( coefficient >= 0 && static_cast<size_t>( coefficient ) < grouped.size() ) grouped[coefficient] = true;
     }
-    int         fullSize = groupidx.size() * 3;
+    int fullSize = groupidx.size() * 3;
 
     if ( params.shKltFlag_[gi] == 1 ) {
       int retain      = params.shNumRetainComponents_[gi];
@@ -3143,11 +3151,11 @@ bool PCCAdaptation::extractSHQuantRegions( const PCCPointSetGS &input, PCCAdapta
   }
   params.shNumBitsForTransitionPoint_.assign( size_t{ kMaxShComponentCount }, static_cast<int>( bitDepth ) );
 
-  double       sum1 = 0.0, sumSq1 = 0.0;
-  double       sum3 = 0.0, sumSq3 = 0.0;
-  const int    idx3_arr[3] = { 11, 13, 12 };
-  size_t       count1      = 0;
-  size_t       count3      = 0;
+  double    sum1 = 0.0, sumSq1 = 0.0;
+  double    sum3 = 0.0, sumSq3 = 0.0;
+  const int idx3_arr[3] = { 11, 13, 12 };
+  size_t    count1      = 0;
+  size_t    count3      = 0;
 
   for ( size_t p = 0; p < pointCount; ++p ) {
     for ( size_t l = 1; l <= 9 && l < shCoefCount; ++l ) {

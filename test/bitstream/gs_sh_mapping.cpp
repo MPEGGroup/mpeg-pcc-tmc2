@@ -163,8 +163,8 @@ static bool testSharedShTransitionDeltas() {
 }
 
 static bool testKltMatrixOrder( bool reduced, bool explicitMapping ) {
-  const float matrix[3][3] = { { 1, -2, 3 }, { 4, 5, -6 }, { 7, -8, 9 } };
-  const int retained = reduced ? 2 : 3;
+  const float                  matrix[3][3] = { { 1, -2, 3 }, { 4, 5, -6 }, { 7, -8, 9 } };
+  const int                    retained     = reduced ? 2 : 3;
   GsSphericalHarmonicsProperty property;
   property.setShExplicitMappingFlag( explicitMapping );
   Gs2DTransform source;
@@ -197,8 +197,8 @@ static bool testKltMatrixOrder( bool reduced, bool explicitMapping ) {
   }
   expected.write( 4, 3 );
   expected.write( 22, 5 );
-  const auto position = expected.getPosition();
-  const size_t numBits = position.bytes_ * 8 + position.bits_;
+  const auto   position = expected.getPosition();
+  const size_t numBits  = position.bytes_ * 8 + position.bits_;
 
   PCCBitstream written;
   PCCBitstreamWriter::gs2DTransform( written, source, property, 2 );
@@ -216,8 +216,7 @@ static bool testKltMatrixOrder( bool reduced, bool explicitMapping ) {
   PCCBitstreamReader::gs2DTransform( expected, decoded, property, 2 );
   for ( int y = 0; y < 3; ++y ) {
     for ( int x = 0; x < retained; ++x ) {
-      if ( !check( decoded.getKltCoeff( 0, x, y ) == matrix[y][x], "KLT reader matrix order mismatch" ) )
-        return false;
+      if ( !check( decoded.getKltCoeff( 0, x, y ) == matrix[y][x], "KLT reader matrix order mismatch" ) ) return false;
     }
     if ( !check( decoded.getKltStdDev( 0, y ) == y + 2.0f && decoded.getKltMean( 0, y ) == y - 3.0f,
                  "KLT reader parameters mismatch" ) )
@@ -266,8 +265,8 @@ static bool testReducedKltGroups( bool explicitMapping ) {
   }
   expected.write( 3, 3 );
   expected.write( 22, 5 );
-  const auto position = expected.getPosition();
-  const size_t numBits = position.bytes_ * 8 + position.bits_;
+  const auto   position = expected.getPosition();
+  const size_t numBits  = position.bytes_ * 8 + position.bits_;
 
   PCCBitstream written;
   PCCBitstreamWriter::gs2DTransform( written, source, property, 3 );
@@ -308,8 +307,10 @@ static bool testReducedKltGroups( bool explicitMapping ) {
 
 static bool testPrediction( uint32_t components, uint32_t sourceIndex, const std::string &indexBits ) {
   const std::string sentinel = "10110";
-  const std::string expected = "1" "0000" + indexBits + "00111111100000000000000000000000" +
-                               std::string( components - 1, '0' );
+  const std::string expected =
+      "1"
+      "0000" +
+      indexBits + "00111111100000000000000000000000" + std::string( components - 1, '0' );
   GsPrediction source;
   source.setShNumComponents( components );
   source.setUsePredictionFlag( 0, true );
@@ -331,9 +332,9 @@ static bool testPrediction( uint32_t components, uint32_t sourceIndex, const std
   encoded.beginning();
   GsPrediction decoded;
   PCCBitstreamReader::gsPrediction( encoded, decoded, components );
-  return check( decoded.getPredSrcIdx( 0, 0 ) == sourceIndex && decoded.getPredCoeff( 0, 0 ) == 1.0f &&
-                    encoded.read( 5 ) == 22,
-                "Prediction reader value or alignment mismatch" );
+  return check(
+      decoded.getPredSrcIdx( 0, 0 ) == sourceIndex && decoded.getPredCoeff( 0, 0 ) == 1.0f && encoded.read( 5 ) == 22,
+      "Prediction reader value or alignment mismatch" );
 }
 
 static bool testAaps() {
@@ -385,8 +386,7 @@ static bool testAapsWithoutDequantization() {
   PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
   auto &decodedDequant = decoded.getGsDequantization();
   return check( !decoded.getDequantizationPresentFlag() && decodedDequant.getShNumLvl() == 1 &&
-                    decodedDequant.getShNumChan( 0 ) == 3 &&
-                    decoded.getGsPrediction().getShNumComponents() == 3 &&
+                    decodedDequant.getShNumChan( 0 ) == 3 && decoded.getGsPrediction().getShNumComponents() == 3 &&
                     decoded.getGsPrediction().getPredSrcIdx( 0, 0 ) == 2 && bitstream.read( 5 ) == 22,
                 "AAPS SH counts or following prediction syntax were incorrect without dequantization" );
 }
@@ -423,8 +423,10 @@ static bool testLargeAapsCounts() {
     source.setDequantizationPresentFlag( true );
     auto &dequant = source.getGsDequantization();
     dequant.setShNumLvl( manyBands ? 16 : 1 );
-    if ( manyBands ) dequant.setShNumChan( 15, 93 );
-    else dequant.setShNumChan( 0, 3 );
+    if ( manyBands )
+      dequant.setShNumChan( 15, 93 );
+    else
+      dequant.setShNumChan( 0, 3 );
     PCCBitstream bitstream;
     PCCBitstreamWriter::aapsVpccGsExtension( bitstream, source );
     appendBits( bitstream, "10110" );
@@ -433,8 +435,7 @@ static bool testLargeAapsCounts() {
     PCCBitstreamReader::aapsVpccGsExtension( bitstream, decoded );
     auto &counts = decoded.getGsDequantization();
     if ( !check( counts.getShNumLvl() == ( manyBands ? 16u : 1u ) &&
-                     counts.getShNumChan( manyBands ? 15 : 0 ) == ( manyBands ? 93u : 3u ) &&
-                     bitstream.read( 5 ) == 22,
+                     counts.getShNumChan( manyBands ? 15 : 0 ) == ( manyBands ? 93u : 3u ) && bitstream.read( 5 ) == 22,
                  "AAPS SH counts or alignment were incorrect" ) )
       return false;
   }
@@ -443,7 +444,7 @@ static bool testLargeAapsCounts() {
 
 static bool testGeneralProfileBands() {
   AapsVpccGsExtension source;
-  auto &bands = source.getGsDequantization();
+  auto               &bands = source.getGsDequantization();
   bands.setShNumLvl( 5 );
   for ( int i = 0; i < 5; ++i ) { bands.setShNumChan( i, 3 ); }
   PCCBitstream bits;
@@ -483,7 +484,7 @@ static bool testLargeTransform() {
   Gs2DTransform source;
   for ( size_t i = 0; i < 17; ++i ) source.setTrColType( i, i % 5 );
   GsSphericalHarmonicsProperty mapping;
-  PCCBitstream bitstream;
+  PCCBitstream                 bitstream;
   PCCBitstreamWriter::gs2DTransform( bitstream, source, mapping, 17 );
   appendBits( bitstream, "10110" );
   bitstream.beginning();
@@ -508,7 +509,10 @@ static bool testGeometryPrediction() {
       { true, 5, "100110" },
       { true, 255, "100000000100000000" },
       { true, 256, "100000000100000001" },
-      { true, 65536, "1" "0000000000000000" "10000000000000001" },
+      { true, 65536,
+        "1"
+        "0000000000000000"
+        "10000000000000001" },
   };
   const std::string sentinel = "10110";
   for ( const auto &test : cases ) {
@@ -811,14 +815,13 @@ int main( int argc, char **argv ) {
   for ( const auto &test : cases ) {
     if ( !testCase( test ) ) return 1;
   }
-  return testImplicitMapping() && testSharedShTransitionDeltas() &&
-                 testKltMatrixOrder( false, false ) && testKltMatrixOrder( false, true ) &&
-                 testKltMatrixOrder( true, false ) && testKltMatrixOrder( true, true ) &&
-                 testReducedKltGroups( false ) && testReducedKltGroups( true ) &&
+  return testImplicitMapping() && testSharedShTransitionDeltas() && testKltMatrixOrder( false, false ) &&
+                 testKltMatrixOrder( false, true ) && testKltMatrixOrder( true, false ) &&
+                 testKltMatrixOrder( true, true ) && testReducedKltGroups( false ) && testReducedKltGroups( true ) &&
                  testPrediction( 3, 1, "01" ) && testPrediction( 12, 11, "1011" ) &&
                  testPrediction( 48, 47, "101111" ) && testAaps() && testAapsWithoutDequantization() &&
-                 testAapsPrediction() && testLargeAapsCounts() && testLargeTransform() &&
-                 testGeometryPrediction() && testGsExtension() && testAapsRbsp()
+                 testAapsPrediction() && testLargeAapsCounts() && testLargeTransform() && testGeometryPrediction() &&
+                 testGsExtension() && testAapsRbsp()
              ? 0
              : 1;
 }

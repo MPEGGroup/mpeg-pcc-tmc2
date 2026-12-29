@@ -457,7 +457,7 @@ class PCCBitstream {
   PCCBistreamPosition  position_;
 
 #if defined( CONFORMANCE_TRACE ) || defined( BITSTREAM_TRACE )
-  bool       trace_ = false;
+  bool       trace_  = false;
   PCCLogger *logger_ = nullptr;
 #endif
 };

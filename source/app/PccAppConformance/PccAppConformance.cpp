@@ -92,7 +92,7 @@ bool parseParameters( int argc, char *argv[], PCCConformanceParameters &params, 
 int main( int argc, char *argv[] ) {
   std::cout << "PccAppConformance v" << TMC2_VERSION_MAJOR << "." << TMC2_VERSION_MINOR << std::endl << std::endl;
   PCCConformanceParameters params;
-  std::string streamPath;
+  std::string              streamPath;
   if ( !parseParameters( argc, argv, params, streamPath ) ) { return -1; }
 
   if ( streamPath.empty() ) {
@@ -112,8 +112,8 @@ int main( int argc, char *argv[] ) {
   SampleStreamV3CUnit units;
   PCCBitstreamReader::read( bitstream, units );
   auto &unitList = units.getV3CUnit();
-  auto vpsUnit = std::find_if( unitList.begin(), unitList.end(),
-                               []( V3CUnit &unit ) { return unit.getType() == V3C_VPS; } );
+  auto  vpsUnit =
+      std::find_if( unitList.begin(), unitList.end(), []( V3CUnit &unit ) { return unit.getType() == V3C_VPS; } );
   if ( vpsUnit == unitList.end() ) {
     std::cerr << "Cannot detect profile: bitstream has no V3C parameter set\n";
     return -1;
@@ -122,7 +122,7 @@ int main( int argc, char *argv[] ) {
   unitList.clear();
   unitList.push_back( parameterSet );
   PCCHighLevelSyntax syntax;
-  PCCBitstreamStat bitstreamStat;
+  PCCBitstreamStat   bitstreamStat;
   syntax.setBitstreamStat( bitstreamStat );
   PCCBitstreamReader reader;
   reader.setLogger( logger );
@@ -130,7 +130,7 @@ int main( int argc, char *argv[] ) {
     std::cerr << "Cannot detect profile: bitstream has no V3C parameter set\n";
     return -1;
   }
-  auto &profile = syntax.getVps().getProfileTierLevel();
+  auto &profile    = syntax.getVps().getProfileTierLevel();
   params.levelIdc_ = profile.getLevelIdc();
   if ( profile.getProfileReconstructionIdc() == 3 ) {
     PCCGSConformance conformance;

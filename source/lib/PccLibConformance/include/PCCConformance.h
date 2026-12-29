@@ -54,22 +54,16 @@ class PCCConformance {
   PCCConformance();
   ~PCCConformance();
   static uint64_t maxGsBitrateKbps( const std::vector<uint64_t> &frameVideoBytes, uint64_t frameRate );
-  void check( const PCCConformanceParameters &params,
-              uint8_t profileReconstructionIdc = 0,
-              uint64_t gsAggregateBitrateKbps = 0,
-              bool gsBitrateAvailable = false,
-              bool gsTierFlag = false );
+  void            check( const PCCConformanceParameters &params,
+                         uint8_t                         profileReconstructionIdc = 0,
+                         uint64_t                        gsAggregateBitrateKbps   = 0,
+                         bool                            gsBitrateAvailable       = false,
+                         bool                            gsTierFlag               = false );
 
  private:
   bool compareLogFiles( std::string &, std::string &, const std::vector<std::string> &, KeyValMaps &, KeyValMaps & );
   void checkGsLevelLimits( uint8_t, double, KeyValMaps &, bool );
-  void checkGsPictureLevelLimits( uint8_t,
-                                  double,
-                                  const KeyValMaps &,
-                                  const KeyValMaps &,
-                                  uint64_t,
-                                  bool,
-                                  bool );
+  void checkGsPictureLevelLimits( uint8_t, double, const KeyValMaps &, const KeyValMaps &, uint64_t, bool, bool );
   void checkLevelLimits( uint8_t, double, KeyValMaps &, bool );
   template <typename T>
   inline bool checkLimit( const std::string &keyVal, T &, T & );

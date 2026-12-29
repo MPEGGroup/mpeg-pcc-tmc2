@@ -56,9 +56,9 @@ static bool check( bool condition, const char *message ) {
 static bool testBuilder( uint64_t size, bool enabled ) {
   PCCHighLevelSyntax hls;
   hls.allocateAtlasHLS( 1 );
-  PCCGSEncoderParameters params;
+  PCCGSEncoderParameters  params;
   PCCAdaptationParameters adaptation;
-  adaptation.enableGeometryPrediction_ = enabled;
+  adaptation.enableGeometryPrediction_     = enabled;
   adaptation.geometryPredictionSegmentVal_ = size;
   PCCGSHlsBuilder builder;
   builder.replaceAtlasAapsHls( hls, params, adaptation );
@@ -74,15 +74,14 @@ static bool testBuilder( uint64_t size, bool enabled ) {
   GsGeometryPrediction decoded;
   PCCBitstreamReader::gsGeometryPrediction( bits, decoded );
   return check( decoded.getGeometryPredictionEnableFlag() == enabled &&
-                    decoded.getGeometryPredictionSegmentVal() == ( enabled ? size - 1 : 0 ) &&
-                    bits.read( 5 ) == 22,
+                    decoded.getGeometryPredictionSegmentVal() == ( enabled ? size - 1 : 0 ) && bits.read( 5 ) == 22,
                 "Segment syntax round trip failed" );
 }
 
 static bool testInvalidSize() {
   PCCHighLevelSyntax hls;
   hls.allocateAtlasHLS( 1 );
-  PCCGSEncoderParameters params;
+  PCCGSEncoderParameters  params;
   PCCAdaptationParameters adaptation;
   adaptation.enableGeometryPrediction_ = true;
   PCCGSHlsBuilder builder;
@@ -91,20 +90,18 @@ static bool testInvalidSize() {
     try {
       builder.replaceAtlasAapsHls( hls, params, adaptation );
       return check( false, "Invalid builder segment size was accepted" );
-    } catch ( const std::invalid_argument & ) {
-    }
+    } catch ( const std::invalid_argument & ) {}
   }
-  PCCGSMapGenerator generator;
-  PCCPointSet3 source;
+  PCCGSMapGenerator                      generator;
+  PCCPointSet3                           source;
   std::vector<GSEncoderPatchInformation> patches;
-  PCCVideoFrame image;
-  params.enableGeometryPrediction_ = true;
+  PCCVideoFrame                          image;
+  params.enableGeometryPrediction_     = true;
   params.geometryPredictionSegmentVal_ = 0;
   try {
     generator.generateGeometryMap( source, patches, image, params );
     return check( false, "Zero segment size was accepted by map generator" );
-  } catch ( const std::invalid_argument & ) {
-  }
+  } catch ( const std::invalid_argument & ) {}
   return true;
 }
 
@@ -112,18 +109,19 @@ static bool testZeroShTransformGuard() {
   for ( bool quantization : { false, true } ) {
     PCCHighLevelSyntax hls;
     hls.allocateAtlasHLS( 1 );
-    PCCGSEncoderParameters params;
+    PCCGSEncoderParameters  params;
     PCCAdaptationParameters adaptation;
     adaptation.gsdTransform2dPresentFlag_ = true;
-    adaptation.enableShQuantization_ = quantization;
-    adaptation.shCoefficientCount_ = 0;
+    adaptation.enableShQuantization_      = quantization;
+    adaptation.shCoefficientCount_        = 0;
     PCCGSHlsBuilder builder;
     try {
       builder.replaceAtlasAapsHls( hls, params, adaptation );
       return check( false, "SH transform with zero signaled coefficients was accepted" );
     } catch ( const std::invalid_argument &error ) {
-      if ( !check( std::string( error.what() ).find(
-                       "gsdTransform2dPresentFlag requires a nonzero signaled SH coefficient count" ) != std::string::npos,
+      if ( !check( std::string( error.what() )
+                           .find( "gsdTransform2dPresentFlag requires a nonzero signaled SH coefficient count" ) !=
+                       std::string::npos,
                    "SH transform rejection did not describe the invalid setting" ) )
         return false;
     }
@@ -132,17 +130,16 @@ static bool testZeroShTransformGuard() {
   for ( bool transform : { false, true } ) {
     PCCHighLevelSyntax hls;
     hls.allocateAtlasHLS( 1 );
-    PCCGSEncoderParameters params;
+    PCCGSEncoderParameters  params;
     PCCAdaptationParameters adaptation;
     adaptation.gsdTransform2dPresentFlag_ = transform;
-    adaptation.enableShQuantization_ = transform;
-    adaptation.shCoefficientCount_ = 1;
+    adaptation.enableShQuantization_      = transform;
+    adaptation.shCoefficientCount_        = 1;
     adaptation.shTrTypeCol_.assign( kMaxShCoefficientCount, 0 );
     PCCGSHlsBuilder builder;
     builder.replaceAtlasAapsHls( hls, params, adaptation );
     auto &ext = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
-    if ( !check( ext.getTransform2DPresentFlag() == transform &&
-                     ext.getGsDequantization().getShNumLvl() == 1u,
+    if ( !check( ext.getTransform2DPresentFlag() == transform && ext.getGsDequantization().getShNumLvl() == 1u,
                  "Valid SH transform or coefficient count changed" ) )
       return false;
   }
@@ -152,13 +149,13 @@ static bool testZeroShTransformGuard() {
 static bool testShBands() {
   for ( size_t count : { 0u, 1u, 2u, 4u, 5u, 9u, 10u, 15u, 16u } ) {
     for ( int mode : { 0, 1, 2 } ) {
-      const bool quantization = mode != 0;
+      const bool         quantization = mode != 0;
       PCCHighLevelSyntax hls;
       hls.allocateAtlasHLS( 1 );
-      PCCGSEncoderParameters params;
+      PCCGSEncoderParameters  params;
       PCCAdaptationParameters adaptation;
-      adaptation.shCoefficientCount_ = count;
-      adaptation.enableShQuantization_ = quantization;
+      adaptation.shCoefficientCount_             = count;
+      adaptation.enableShQuantization_           = quantization;
       adaptation.enableShNonUniformQuantization_ = mode == 2 && count != 0;
       for ( size_t i = 0; i < count; ++i ) {
         for ( size_t c = 0; c < 3; ++c ) {
@@ -174,37 +171,38 @@ static bool testShBands() {
       }
       PCCGSHlsBuilder builder;
       builder.replaceAtlasAapsHls( hls, params, adaptation );
-      auto &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+      auto        &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
       PCCBitstream bits;
       PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
       bits.write( 22, 5 );
       bits.beginning();
       AapsVpccGsExtension decoded;
       PCCBitstreamReader::aapsVpccGsExtension( bits, decoded, true );
-      auto &bands = decoded.getGsDequantization();
+      auto  &bands     = decoded.getGsDequantization();
       size_t remaining = count;
       size_t component = 0;
-      size_t band = 0;
+      size_t band      = 0;
       while ( remaining != 0 ) {
         const size_t coeffs = std::min( remaining, 2 * band + 1 );
         if ( !check( band < bands.getShNumLvl() && bands.getShNumChan( band ) == 3 * coeffs,
-                     "Incorrect SH band count or channel count" ) ) return false;
+                     "Incorrect SH band count or channel count" ) )
+          return false;
         for ( size_t c = 0; c < 3 * coeffs; ++c, ++component ) {
-          if ( quantization &&
-               !check( bands.getMinSh( band, c ) == -static_cast<float>( component + 1 ) &&
-                           bands.getMaxSh( band, c ) == static_cast<float>( component + 1 ),
-                       "SH band parameters lost component order" ) ) return false;
-          if ( mode == 2 &&
-               !check( bands.getNumQuantRegionsMinus1( band, c ) == 1 &&
-                           bands.getQuantRegionTransitionPoint( band, c, 0 ) == component + 1 &&
-                           bands.getRegionStepSize( band, c, 0 ) == component + 0.5f,
-                       "SH nonuniform quantization parameters lost component order" ) ) return false;
+          if ( quantization && !check( bands.getMinSh( band, c ) == -static_cast<float>( component + 1 ) &&
+                                           bands.getMaxSh( band, c ) == static_cast<float>( component + 1 ),
+                                       "SH band parameters lost component order" ) )
+            return false;
+          if ( mode == 2 && !check( bands.getNumQuantRegionsMinus1( band, c ) == 1 &&
+                                        bands.getQuantRegionTransitionPoint( band, c, 0 ) == component + 1 &&
+                                        bands.getRegionStepSize( band, c, 0 ) == component + 0.5f,
+                                    "SH nonuniform quantization parameters lost component order" ) )
+            return false;
         }
         remaining -= coeffs;
         ++band;
       }
-      if ( !check( bands.getShNumLvl() == band && bits.read( 5 ) == 22,
-                   "SH band syntax round trip failed" ) ) return false;
+      if ( !check( bands.getShNumLvl() == band && bits.read( 5 ) == 22, "SH band syntax round trip failed" ) )
+        return false;
     }
   }
   return true;
@@ -217,17 +215,16 @@ static bool testKltSignaling() {
   cloud.setSphericalHarmonicsCount( 2 );
   for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
     for ( size_t c = 0; c < 3; ++c ) {
-      cloud.getSphericalHarmonic( p )[1][c] =
-          static_cast<float>( std::sin( ( p + 1 ) * ( c + 1 ) ) + 0.1 * p * c );
+      cloud.getSphericalHarmonic( p )[1][c] = static_cast<float>( std::sin( ( p + 1 ) * ( c + 1 ) ) + 0.1 * p * c );
     }
   }
-  const PCCPointSetGS original = cloud;
+  const PCCPointSetGS     original = cloud;
   PCCAdaptationParameters adaptationParams;
   adaptationParams.gsdTransform2dPresentFlag_ = true;
-  adaptationParams.shCoefficientCount_ = 2;
-  adaptationParams.shTrGrpRow_ = { { 1 } };
-  adaptationParams.shKltFlag_ = { 1 };
-  adaptationParams.shTrTypeRow_ = { 0 };
+  adaptationParams.shCoefficientCount_        = 2;
+  adaptationParams.shTrGrpRow_                = { { 1 } };
+  adaptationParams.shKltFlag_                 = { 1 };
+  adaptationParams.shTrTypeRow_               = { 0 };
   adaptationParams.shTrTypeCol_.assign( kMaxShCoefficientCount, 0 );
   PCCAdaptation adaptation;
   if ( !check( adaptation.sphericalHarmonicsTransform2D( cloud, adaptationParams ), "Forward KLT failed" ) )
@@ -236,16 +233,16 @@ static bool testKltSignaling() {
   PCCHighLevelSyntax hls;
   hls.allocateAtlasHLS( 1 );
   PCCGSEncoderParameters encoderParams;
-  PCCGSHlsBuilder builder;
+  PCCGSHlsBuilder        builder;
   builder.replaceAtlasAapsHls( hls, encoderParams, adaptationParams );
-  auto &ext = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
-  auto &transform = ext.getGs2DTransform();
+  auto        &ext       = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+  auto        &transform = ext.getGs2DTransform();
   PCCBitstream bits;
   PCCBitstreamWriter::gs2DTransform( bits, transform, ext.getGsShProperty(), 2 );
   bits.write( 22, 5 );
   bits.beginning();
-  if ( !check( bits.read( 2 ) == 1 && bits.read( 1 ) == 0 && bits.read( 4 ) == 0 &&
-                   bits.read( 4 ) == 1 && bits.read( 1 ) == 1,
+  if ( !check( bits.read( 2 ) == 1 && bits.read( 1 ) == 0 && bits.read( 4 ) == 0 && bits.read( 4 ) == 1 &&
+                   bits.read( 1 ) == 1,
                "KLT syntax header mismatch" ) )
     return false;
   float matrix[3][3];
@@ -260,7 +257,7 @@ static bool testKltSignaling() {
   float sigma[3], mean[3];
   for ( int y = 0; y < 3; ++y ) {
     sigma[y] = bits.readFloat();
-    mean[y] = bits.readFloat();
+    mean[y]  = bits.readFloat();
   }
   if ( !check( bits.read( 3 ) == 0 && bits.read( 5 ) == 22, "KLT syntax alignment mismatch" ) ) return false;
   for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
@@ -287,8 +284,8 @@ static bool testAdaptivePcaGrouping() {
         for ( size_t p = 0; p < cloud.getPointCount(); ++p ) {
           for ( size_t l = 0; l < count; ++l ) {
             for ( size_t c = 0; c < 3; ++c ) {
-              size_t bits = p & ( mode == 1 ? 1 : 3 * l + ( c == 1 ? 0 : c ) + 1 );
-              int parity = 0;
+              size_t bits   = p & ( mode == 1 ? 1 : 3 * l + ( c == 1 ? 0 : c ) + 1 );
+              int    parity = 0;
               while ( bits ) {
                 parity ^= bits & 1;
                 bits >>= 1;
@@ -298,19 +295,18 @@ static bool testAdaptivePcaGrouping() {
             }
           }
         }
-        const PCCPointSetGS original = cloud;
+        const PCCPointSetGS     original = cloud;
         PCCAdaptationParameters params;
-        params.gsdTransform2dPresentFlag_ = true;
+        params.gsdTransform2dPresentFlag_      = true;
         params.dataAdaptiveShTransformEnabled_ = true;
-        params.adaptivePcaEnabled_ = mode != 3;
-        params.gsdPcaDcFlag_ = dc;
-        params.shCoefficientCount_ = count;
-        params.enableShQuantization_ = false;
-        params.shExplicitMappingFlag_ = false;
+        params.adaptivePcaEnabled_             = mode != 3;
+        params.gsdPcaDcFlag_                   = dc;
+        params.shCoefficientCount_             = count;
+        params.enableShQuantization_           = false;
+        params.shExplicitMappingFlag_          = false;
         PCCAdaptation adaptation;
         adaptation.initializeShTransformParams( params );
-        if ( mode == 0 &&
-             !check( adaptation.computeGroupCorr( cloud ) < 0.5, "PCA fixture is not low-correlation" ) )
+        if ( mode == 0 && !check( adaptation.computeGroupCorr( cloud ) < 0.5, "PCA fixture is not low-correlation" ) )
           return false;
         if ( count == 16 && mode == 1 &&
              !check( adaptation.computeGroupCorr( cloud ) >= 0.5, "PCA fixture is not high-correlation" ) )
@@ -329,9 +325,9 @@ static bool testAdaptivePcaGrouping() {
         PCCHighLevelSyntax hls;
         hls.allocateAtlasHLS( 1 );
         PCCGSEncoderParameters encoderParams;
-        PCCGSHlsBuilder builder;
+        PCCGSHlsBuilder        builder;
         builder.replaceAtlasAapsHls( hls, encoderParams, params );
-        auto &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+        auto        &source = hls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
         PCCBitstream bits;
         PCCBitstreamWriter::aapsVpccGsExtension( bits, source );
         bits.write( 22, 5 );
@@ -353,11 +349,11 @@ static bool testAdaptivePcaGrouping() {
         }
         if ( mode == 0 && count > 4 ) {
           for ( bool explicitMapping : { false, true } ) {
-            PCCAdaptationParameters reduced = params;
+            PCCAdaptationParameters reduced     = params;
             reduced.enableShDimensionReduction_ = true;
-            reduced.shExplicitMappingFlag_ = explicitMapping;
+            reduced.shExplicitMappingFlag_      = explicitMapping;
             adaptation.computeDimensionReductionParams( cloud, reduced );
-            const auto retained = adaptation.buildRetainedMap( reduced );
+            const auto retained                = adaptation.buildRetainedMap( reduced );
             reduced.shTotalRetainedComponents_ = retained.size();
             for ( size_t i = 0; i < retained.size(); ++i ) {
               reduced.shMappingTable_[i] = 3 * retained[i].first + retained[i].second;
@@ -367,14 +363,14 @@ static bool testAdaptivePcaGrouping() {
             reducedHls.allocateAtlasHLS( 1 );
             PCCGSHlsBuilder reducedBuilder;
             reducedBuilder.replaceAtlasAapsHls( reducedHls, encoderParams, reduced );
-            auto &reducedSource = reducedHls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
+            auto        &reducedSource = reducedHls.getAtlasAdaptationParameterSet( 1 ).getAapsVpccGsExtension();
             PCCBitstream reducedBits;
             PCCBitstreamWriter::aapsVpccGsExtension( reducedBits, reducedSource );
             reducedBits.write( 22, 5 );
             reducedBits.beginning();
             AapsVpccGsExtension reducedDecoded;
             PCCBitstreamReader::aapsVpccGsExtension( reducedBits, reducedDecoded, true );
-            auto &reducedTr = reducedDecoded.getGs2DTransform();
+            auto &reducedTr  = reducedDecoded.getGs2DTransform();
             auto &shProperty = reducedDecoded.getGsShProperty();
             if ( !check( reducedTr.getDimensionReductionEnableFlag() &&
                              reducedTr.getTrRowNumGroups() == expectedGroups.size() &&
@@ -393,8 +389,7 @@ static bool testAdaptivePcaGrouping() {
             }
             for ( size_t g = 0; g < expectedGroups.size(); ++g ) {
               if ( !check( reducedTr.getRowTrSizeMinus1( g ) + 1 == expectedGroups[g].size() &&
-                               reducedTr.getNumOfRetainComponentsMinus1( g ) + 1 ==
-                                   reduced.shNumRetainComponents_[g],
+                               reducedTr.getNumOfRetainComponentsMinus1( g ) + 1 == reduced.shNumRetainComponents_[g],
                            "Reduced PCA group dimensions changed in the bitstream" ) )
                 return false;
             }
@@ -424,11 +419,11 @@ static bool testInvalidShTransformGroup() {
   for ( const auto &group : std::vector<std::vector<int>>{ {}, { 1, 2, 3, 4 } } ) {
     PCCHighLevelSyntax hls;
     hls.allocateAtlasHLS( 1 );
-    PCCGSEncoderParameters params;
+    PCCGSEncoderParameters  params;
     PCCAdaptationParameters adaptation;
     adaptation.gsdTransform2dPresentFlag_ = true;
-    adaptation.shCoefficientCount_ = 5;
-    adaptation.shTrGrpRow_ = { group };
+    adaptation.shCoefficientCount_        = 5;
+    adaptation.shTrGrpRow_                = { group };
     PCCGSHlsBuilder builder;
     try {
       builder.replaceAtlasAapsHls( hls, params, adaptation );
@@ -447,7 +442,7 @@ static bool testEncoderMap( uint16_t size ) {
   PCCPointSet3 source;
   source.resize( count );
   std::vector<GSEncoderPatchInformation> patches( 1 );
-  auto &patch = patches[0];
+  auto                                  &patch = patches[0];
   patch.patch.u1_ = patch.patch.v1_ = patch.patch.d1_ = 0;
   patch.patch.setNumberOfRawPoints( count );
   for ( size_t p = 0; p < count; ++p ) {
@@ -458,8 +453,8 @@ static bool testEncoderMap( uint16_t size ) {
   PCCVideoFrame image;
   image.resize( count, 3, PCCCOLORFORMAT::YUV444 );
   PCCGSEncoderParameters params;
-  params.geometryBitDepth2D_ = 8;
-  params.enableGeometryPrediction_ = true;
+  params.geometryBitDepth2D_           = 8;
+  params.enableGeometryPrediction_     = true;
   params.geometryPredictionSegmentVal_ = size;
   PCCGSMapGenerator generator;
   generator.generateGeometryMap( source, patches, image, params );
@@ -475,7 +470,7 @@ static bool testEncoderMap( uint16_t size ) {
 
 static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t count ) {
   const uint64_t size = uint64_t( codedSize ) + 1;
-  PCCContext context;
+  PCCContext     context;
   context.resizeAtlas( 1 );
   context.setAtlasIndex( 0 );
   context.allocateAtlasHLS( 1 );
@@ -507,13 +502,13 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
   tile.getRawPointsPatches().resize( 1 );
   auto &patch = tile.getRawPointsPatch( 0 );
   patch.u0_ = patch.v0_ = patch.u1_ = patch.v1_ = patch.d1_ = 0;
-  patch.occupancyResolution_ = 1;
-  patch.sizeU0_ = count;
-  patch.sizeV0_ = 3;
+  patch.occupancyResolution_                                = 1;
+  patch.sizeU0_                                             = count;
+  patch.sizeV0_                                             = 3;
   patch.setNumberOfRawPoints( count );
 
   PCCPointSet3 points;
-  PCCCodec codec;
+  PCCCodec     codec;
   codec.generateRawPointsGeometryfromVideoRecGS( context, tile, 0, points );
   context.getVideoGeometryMultiple().clear();
   if ( !check( points.getPointCount() == count, "Wrong reconstructed point count" ) ) return false;
@@ -528,9 +523,9 @@ static bool testReconstruction( uint32_t codedSize, uint32_t method, size_t coun
 
 int main() {
   if ( !testBuilder( 1, true ) || !testBuilder( 256, true ) || !testBuilder( 65536, true ) ||
-       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() ||
-       !testZeroShTransformGuard() || !testShBands() || !testKltSignaling() || !testAdaptivePcaGrouping() ||
-       !testInvalidShTransformGroup() || !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
+       !testBuilder( 65537, true ) || !testBuilder( 0, false ) || !testInvalidSize() || !testZeroShTransformGuard() ||
+       !testShBands() || !testKltSignaling() || !testAdaptivePcaGrouping() || !testInvalidShTransformGroup() ||
+       !testEncoderMap( 1 ) || !testEncoderMap( 256 ) )
     return 1;
   for ( uint32_t method : { 0u, 1u } ) {
     if ( !testReconstruction( 0, method, 3 ) || !testReconstruction( 1, method, 5 ) ||

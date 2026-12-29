@@ -391,9 +391,8 @@ void PCCConformance::checkGsPictureLevelLimits( uint8_t           levelIdc,
       std::vector<uint64_t> lumaSamplesPerFrame( frameCount, 0 );
       for ( size_t idx = 0; idx < pictureSizes.size(); ++idx ) {
         auto &total = lumaSamplesPerFrame[idx / picturesPerFrame];
-        total = pictureSizes[idx] > std::numeric_limits<uint64_t>::max() - total
-                    ? std::numeric_limits<uint64_t>::max()
-                    : total + pictureSizes[idx];
+        total = pictureSizes[idx] > std::numeric_limits<uint64_t>::max() - total ? std::numeric_limits<uint64_t>::max()
+                                                                                 : total + pictureSizes[idx];
       }
       checkGsMetric( "AggregateLumaSampleRate", maxOneSecondRate( lumaSamplesPerFrame, frameRate ),
                      GSLevelTable[levelIdx][MaxGSAggregateLumaSr] );

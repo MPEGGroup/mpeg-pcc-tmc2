@@ -114,13 +114,13 @@ class PCCDecoder : public PCCCodec {
   void   decodeAuxAttributePartition( DecoderContext &dc, int attrIndex, int attrPartitionIndex );
   int    reconstruct( DecoderContext &dc, PCCGroupOfFrames &reconstructs );
 
-  void       setPointLocalReconstruction( PCCContext &context );
-  void       setPLRData( PCCFrameContext &tile, PCCPatch &patch, PLRData &plrd, size_t occupancyPackingBlockSize );
-  void       setTilePartitionSizeAfti( PCCContext &context );
-  size_t     setTileSizeAndLocation( PCCContext &context, size_t frameIndex, AtlasTileHeader &atgh );
-  bool       compareHashSEIMD5( std::vector<uint8_t> &encMD5, std::vector<uint8_t> &decMD5 );
-  bool       compareHashSEICrc( uint16_t encCrc, uint16_t decCrc );
-  bool       compareHashSEICheckSum( uint32_t encCheckSum, uint32_t decCheckSum );
+  void   setPointLocalReconstruction( PCCContext &context );
+  void   setPLRData( PCCFrameContext &tile, PCCPatch &patch, PLRData &plrd, size_t occupancyPackingBlockSize );
+  void   setTilePartitionSizeAfti( PCCContext &context );
+  size_t setTileSizeAndLocation( PCCContext &context, size_t frameIndex, AtlasTileHeader &atgh );
+  bool   compareHashSEIMD5( std::vector<uint8_t> &encMD5, std::vector<uint8_t> &decMD5 );
+  bool   compareHashSEICrc( uint16_t encCrc, uint16_t decCrc );
+  bool   compareHashSEICheckSum( uint32_t encCheckSum, uint32_t decCheckSum );
   // Returns false when a hash derived from the decoded atlas data differs from the SEI.
   bool       createHashSEI( PCCContext &context, int frameIndex, SEIDecodedAtlasInformationHash &sei );
   void       createHlsAtlasTileLogFiles( PCCContext &context, int frameIndex );
@@ -133,7 +133,7 @@ class PCCDecoder : public PCCCodec {
                      const PackedRegion   &region,
                      size_t                frameCount,
                      size_t                constituentFrameCount,
-                     size_t                minimumWidth = 0,
+                     size_t                minimumWidth  = 0,
                      size_t                minimumHeight = 0 );
 
   // Returns true if the packed region should be unpacked given the current lodTargetLodMask_.
@@ -146,7 +146,7 @@ class PCCDecoder : public PCCCodec {
   PCCDecoderParameters                 params_;
   std::vector<std::string>             consitantFourCCCode_;
   std::vector<PCCAdaptationParameters> adaptationParams_;
-  size_t                               hashSeiMismatchCount_ = 0;
+  size_t                               hashSeiMismatchCount_   = 0;
   size_t                               decodedAtlasFrameCount_ = 0;  // atlas frames of previous decode() calls
 };
 

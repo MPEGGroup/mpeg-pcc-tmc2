@@ -40,10 +40,10 @@ static bool testChecksum( unsigned attributes, bool colors, bool reflectances, b
     }
   }
 
-  PCCPointSet3 before = source;
-  const auto originalUnordered = source.computeChecksum( false );
-  const auto expected = originalReorderedChecksum( source );
-  const auto actual = source.computeChecksum( true );
+  PCCPointSet3 before            = source;
+  const auto   originalUnordered = source.computeChecksum( false );
+  const auto   expected          = originalReorderedChecksum( source );
+  const auto   actual            = source.computeChecksum( true );
 
   PCCPointSet3 sorted;
   if ( colors ) { sorted.addColors(); }

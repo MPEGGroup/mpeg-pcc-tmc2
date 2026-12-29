@@ -70,9 +70,8 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
                                                                                      : params.attributeBitDepth2D_ );
 
   if ( vps.getGeometryVideoPresentFlag( ATLAS_INDEX ) ) {
-    encodeVideo( frames.geometry, PCCVideoType::VIDEO_GEOMETRY, hls, params,
-           frames.geometryReconstructed, params.geometryQP_, geometryBitDepth,
-           params.geometryVideoEncoderConfig_ );
+    encodeVideo( frames.geometry, PCCVideoType::VIDEO_GEOMETRY, hls, params, frames.geometryReconstructed,
+                 params.geometryQP_, geometryBitDepth, params.geometryVideoEncoderConfig_ );
   }
 
   if ( vps.getAttributeVideoPresentFlag( ATLAS_INDEX ) ) {
@@ -80,7 +79,8 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
     size_t attributeCount = ai.getAttributeCount();
     frames.attributesReconstructed.resize( attributeCount );
     for ( size_t attributeIdx = 0; attributeIdx < attributeCount; ++attributeIdx ) {
-      frames.attributesReconstructed[attributeIdx].resize( ai.getAttributeDimensionPartitionsMinus1( attributeIdx ) + 1 );
+      frames.attributesReconstructed[attributeIdx].resize( ai.getAttributeDimensionPartitionsMinus1( attributeIdx ) +
+                                                           1 );
     }
 
     for ( size_t attributeIdx = 0; attributeIdx < attributeCount; attributeIdx++ ) {
@@ -89,10 +89,10 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
 
       for ( size_t partitionIdx = 0; partitionIdx <= partitionCount; partitionIdx++ ) {
         PCCVideoType videoType = getVideoTypeByAttributeType( attributeType, partitionIdx );
-  encodeVideo( frames.attributes[attributeIdx][partitionIdx], videoType, hls, params,
-               frames.attributesReconstructed[attributeIdx][partitionIdx],
+        encodeVideo( frames.attributes[attributeIdx][partitionIdx], videoType, hls, params,
+                     frames.attributesReconstructed[attributeIdx][partitionIdx],
                      getVideoQPByAttributeType( attributeType, params ), attributeBitDepth,
-               params.attributeVideoEncoderConfig_ );
+                     params.attributeVideoEncoderConfig_ );
       }
     }
   }
@@ -120,22 +120,19 @@ void PCCGSVideoEncoder::encode( PCCGSVideoFrames             &frames,
           }
         }
       }
-      const auto qp = geometryMap ? params.geometryQP_
-                      : params.automaticPackedMapsCtcQpGroups_
-                          ? getCtcPackedMapQP( packedMapIndex, pin, vps.getAttributeInformation( ATLAS_INDEX ),
-                                               params.packQP_ )
-                          : getPackedVideoQP( packedMapIndex, params );
+      const auto qp =
+          geometryMap ? params.geometryQP_
+          : params.automaticPackedMapsCtcQpGroups_
+              ? getCtcPackedMapQP( packedMapIndex, pin, vps.getAttributeInformation( ATLAS_INDEX ), params.packQP_ )
+              : getPackedVideoQP( packedMapIndex, params );
       if ( params.automaticPackedMaps_ ) {
-        std::cout << "automatic packed map " << packedMapIndex
-                  << ": QP=" << qp << std::endl;
+        std::cout << "automatic packed map " << packedMapIndex << ": QP=" << qp << std::endl;
       }
       encodeVideo( frames.packed[packedMapIndex],
                    static_cast<PCCVideoType>( PCCVideoType::VIDEO_PACKED + packedMapIndex ), hls, params,
-                   frames.packedReconstructed[packedMapIndex], qp,
-                   geometryMap ? geometryBitDepth : packedBitDepth,
+                   frames.packedReconstructed[packedMapIndex], qp, geometryMap ? geometryBitDepth : packedBitDepth,
                    geometryMap ? params.geometryVideoEncoderConfig_ : params.packedVideoEncoderConfig_ );
     }
-
   }
 
 #ifdef CONFORMANCE_TRACE
@@ -201,15 +198,15 @@ void PCCGSVideoEncoder::encodeVideo( PCCVideo<uint16_t, 3>        &videoFrames,
 
   // Encode video
   PCCVideoEncoderParameters encParams;
-  encParams.encoderPath_                 = "";
-  encParams.srcYuvFileName_              = srcYuvFileName;
-  encParams.binFileName_                 = binFileName;
-  encParams.recYuvFileName_              = recYuvFileName;
-  encParams.encoderConfig_               = encoderConfig;
-  encParams.qp_                          = videoQP;
-  encParams.inputBitDepth_               = bitDepth;
-  encParams.internalBitDepth_            = bitDepth;
-  encParams.outputBitDepth_              = bitDepth;
+  encParams.encoderPath_      = "";
+  encParams.srcYuvFileName_   = srcYuvFileName;
+  encParams.binFileName_      = binFileName;
+  encParams.recYuvFileName_   = recYuvFileName;
+  encParams.encoderConfig_    = encoderConfig;
+  encParams.qp_               = videoQP;
+  encParams.inputBitDepth_    = bitDepth;
+  encParams.internalBitDepth_ = bitDepth;
+  encParams.outputBitDepth_   = bitDepth;
   if ( params.automaticPackedMaps_ && videoType >= VIDEO_PACKED &&
        videoType < VIDEO_PACKED + MAX_NUM_ATTR_PARTITIONS ) {
     encParams.maxCodedWidth_  = static_cast<size_t>( params.maxPackedMapWidth_ );

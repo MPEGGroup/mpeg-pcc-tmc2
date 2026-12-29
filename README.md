@@ -186,36 +186,37 @@ The computations of the metrics are the same than the distances computed with th
 
 ## Software checks
 
-To run the software checks, set-up a Python virtual environment and run the checks:
+From the repository root, use Python 3.12 or newer and install the pinned tools
+in `.venv`.
 
 ### POSIX
 
 ```shell
-python3 -m venv venv
-. venv/bin/activate     
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-### Windows
+### Windows PowerShell
 
-```shell
-python -m venv venv
-venv\Scripts\activate  
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
 ### Running the checks
 
-For Microsoft Visual Studio first open a x64 Native Tools Command Prompt or call `vcvars64.bat` to
-add the C++ compiler toolchain to the environment.
+On Windows with MSVC, use an x64 Visual Studio Developer PowerShell for the
+commands above and below so that Ninja can find the C++ toolchain.
 
-Build with Ninja, and then run the checks:
+The commands below run the full software checks. Both scripts can rewrite
+tracked files in place. For file-scoped checks and formatting, see the
+[code-checks skill](.agents/skills/tmc2-code-checks/SKILL.md).
 
 ```shell
 cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-ninja -C build
+cmake --build build
 python checks/format.py
 python checks/static_analysis.py
 ```

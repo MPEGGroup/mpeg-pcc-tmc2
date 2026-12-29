@@ -117,7 +117,11 @@ def parse_bitstream_file(path: str) -> dict[str, float]:
                         key = f"{attribute}_Byte"
                 elif v3c_unit_type == "V3C_PVD":
                     assert packed_map is not None
-                    key = f"packed{packed_map}_Byte" if packed_map < 4 else "packed4plus_Byte"
+                    key = (
+                        f"packed{packed_map}_Byte"
+                        if packed_map < 4
+                        else "packed4plus_Byte"
+                    )
                 else:
                     raise ValueError(f"Unexpected V3C unit type: {v3c_unit_type}")
 

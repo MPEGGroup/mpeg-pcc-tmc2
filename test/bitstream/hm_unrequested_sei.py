@@ -14,7 +14,7 @@ def sei_payload_types(data):
     nal_types = []
     for i, start in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else len(data)
-        nal = data[start.end():end]
+        nal = data[start.end() : end]
         if len(nal) < 2:
             raise ValueError("Truncated NAL unit")
         nal_type = (nal[0] >> 1) & 63
@@ -56,12 +56,27 @@ def main():
         outputs = []
         for i in range(2):
             source = directory / f"source{i}.yuv"
-            source.write_bytes(bytes((x * 13 + y * 7) % 256 for y in range(64) for x in range(64))
-                               + bytes([128]) * (64 * 64 // 2))
-            command = [encoder, f"--srcVideo={source}", "--codecId=4", "--width=64", "--height=64",
-                       "--nbyte=1", f"--encoderParameters={config}"]
-            result = subprocess.run(command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, timeout=50)
+            source.write_bytes(
+                bytes((x * 13 + y * 7) % 256 for y in range(64) for x in range(64))
+                + bytes([128]) * (64 * 64 // 2)
+            )
+            command = [
+                encoder,
+                f"--srcVideo={source}",
+                "--codecId=4",
+                "--width=64",
+                "--height=64",
+                "--nbyte=1",
+                f"--encoderParameters={config}",
+            ]
+            result = subprocess.run(
+                command,
+                cwd=directory,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=50,
+            )
             if result.returncode:
                 raise RuntimeError(f"HM encoder failed:\n{result.stdout}")
             output = source.with_suffix(".bin").read_bytes()
@@ -69,7 +84,9 @@ def main():
             if any(nal == 39 and payload in (144, 148) for nal, payload in payloads):
                 raise AssertionError(f"Unexpected CLL/ambient SEI: {payloads}")
             if (40, 132) not in payloads:
-                raise AssertionError(f"Requested decoded-picture-hash SEI missing: {payloads}")
+                raise AssertionError(
+                    f"Requested decoded-picture-hash SEI missing: {payloads}"
+                )
             outputs.append(output)
         if outputs[0] != outputs[1]:
             raise AssertionError("Independent HM encodes produced different bitstreams")

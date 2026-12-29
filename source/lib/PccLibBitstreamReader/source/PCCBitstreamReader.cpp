@@ -2954,9 +2954,7 @@ void PCCBitstreamReader::aapsVpccGsExtension( PCCBitstream &bitstream, AapsVpccG
       std::cerr << "Error: truncated AAPS V-PCC GS reserved data." << std::endl;
       exit( EXIT_FAILURE );
     }
-    for ( uint32_t i = 0; i < length; ++i ) {
-      READ_CODE_DESC( value, 8, "aaps_vpcc_gs_reserved_data_byte" );
-    }
+    for ( uint32_t i = 0; i < length; ++i ) { READ_CODE_DESC( value, 8, "aaps_vpcc_gs_reserved_data_byte" ); }
   }
   TRACE_BITSTREAM_OUT( "%s \n", __func__ );
 }
@@ -3154,8 +3152,7 @@ void PCCBitstreamReader::gsDequantization( PCCBitstream &bitstream, GsDequantiza
                                                        gsd.getQuantRegionTransitionPoint( i, c, m - 1 ) + value );
 
                 } else {
-                  gsd.setQuantRegionTransitionPointDelta(
-                      i, c, m, gsd.getQuantRegionTransitionPointDelta( 0, 0, m ) );
+                  gsd.setQuantRegionTransitionPointDelta( i, c, m, gsd.getQuantRegionTransitionPointDelta( 0, 0, m ) );
                   gsd.setQuantRegionTransitionPoint( i, c, m, gsd.getQuantRegionTransitionPoint( 0, 0, m ) );
                 }
               }
@@ -3206,10 +3203,10 @@ void PCCBitstreamReader::gsShProperty( PCCBitstream                 &bitstream,
 }
 
 // H.8.3.6.3.7	Gaussian splat spherical harmonics transform syntax
-void PCCBitstreamReader::gs2DTransform( PCCBitstream                       &bitstream,
-                                        Gs2DTransform                      &gs2DTransform,
+void PCCBitstreamReader::gs2DTransform( PCCBitstream  &bitstream,
+                                        Gs2DTransform &gs2DTransform,
                                         const GsSphericalHarmonicsProperty &,
-                                        uint32_t                            numShCoeffs ) {
+                                        uint32_t numShCoeffs ) {
   int   value;
   float valueFlt;
   TRACE_BITSTREAM_IN( "%s", __func__ );

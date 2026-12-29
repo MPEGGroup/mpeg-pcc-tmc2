@@ -345,7 +345,8 @@ int main( int argc, char *argv[] ) {
     // Encode adapted (quantized int) point cloud
     int result;
     try {
-      result = encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
+      result =
+          encoderModule.encode( adaptedPointCloud, encoderParams, frameAdaptationParams, ssvu, lodAssignment, logger );
     } catch ( const std::invalid_argument &error ) {
       std::cerr << "Error: " << error.what() << std::endl;
       return -1;

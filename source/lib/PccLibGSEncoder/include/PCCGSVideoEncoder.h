@@ -59,10 +59,10 @@ class PCCGSVideoEncoder {
    * @param hls High-level syntax for bitstream creation
    * @param params Encoder parameters
    */
-  void encode( PCCGSVideoFrames &frames,
-               PCCHighLevelSyntax &hls,
+  void encode( PCCGSVideoFrames             &frames,
+               PCCHighLevelSyntax           &hls,
                const PCCGSEncoderParameters &params,
-               PCCLogger &logger );
+               PCCLogger                    &logger );
 
  private:
   /**

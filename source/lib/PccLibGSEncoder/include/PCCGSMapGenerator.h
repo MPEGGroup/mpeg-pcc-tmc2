@@ -55,8 +55,8 @@ struct PCCGSVideoFrames {
   PCCVideoGeometry                             geometry;
   PCCVideoGeometry                             geometryReconstructed;
   std::vector<std::vector<PCCVideoAttributes>> attributes;  // [attributeIdx][partitionIdx]
-  std::vector<std::vector<PCCVideoAttributes>>  attributesReconstructed;
-  std::vector<PCCVideoAttributes>              packed;      // [packedMapIdx]
+  std::vector<std::vector<PCCVideoAttributes>> attributesReconstructed;
+  std::vector<PCCVideoAttributes>              packed;  // [packedMapIdx]
   std::vector<PCCVideoAttributes>              packedReconstructed;
 };
 

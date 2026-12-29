@@ -156,9 +156,9 @@ class V3CParameterSet {
     static constexpr uint8_t maxDecodesByIdc[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 };
     const uint64_t           numDecodes        = getNumDecodes();
     uint8_t                  maxDecodesIdc     = 15;
-    for ( uint8_t idc = 0; idc < sizeof( maxDecodesByIdc ) / sizeof( maxDecodesByIdc[0] ); ++idc ) {
+    for ( size_t idc = 0; idc < sizeof( maxDecodesByIdc ) / sizeof( maxDecodesByIdc[0] ); ++idc ) {
       if ( numDecodes <= maxDecodesByIdc[idc] ) {
-        maxDecodesIdc = idc;
+        maxDecodesIdc = static_cast<uint8_t>( idc );
         break;
       }
     }
